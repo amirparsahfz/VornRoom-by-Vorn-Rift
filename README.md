@@ -71,7 +71,11 @@ Only the ones you use are required. `DATABASE_URL` is preferred; the `SQL_*` var
 | `SMS_PROVIDER_API_KEY`, `EMAIL_PROVIDER_API_KEY` | optional | OTP / email delivery |
 | `WEBHOOK_SIGNING_SECRET` | optional | Outbound webhook signatures |
 | `BOOTSTRAP_SETUP_SECRET` | first boot | Protects the initial admin setup |
-| `SUPER_ADMIN_USERNAME`, `SUPER_ADMIN_PASSWORD` | first boot | Credentials for `npm run bootstrap:admin` |
+| `SUPER_ADMIN_USERNAME`, `SUPER_ADMIN_PASSWORD` | recommended | The server creates this super admin automatically on first boot (username: 3+ chars `a-z 0-9 . _ -`; password: 10+ chars with letters and digits). Also used by `npm run bootstrap:admin` |
+| `SUPER_ADMIN_RESET_PASSWORD` | no | Set to `true` for one deploy to overwrite that super admin's password from `SUPER_ADMIN_PASSWORD` (and sign out its sessions). Remove it afterwards |
+| `SUPER_ADMIN_DISPLAY_NAME`, `SUPER_ADMIN_EMAIL` | no | Optional profile fields for the auto-created super admin |
+| `TURN_URLS` + (`TURN_USERNAME` + `TURN_CREDENTIAL` or `TURN_SECRET`) | strongly recommended | TURN relay for WebRTC (e.g. `turn:turn.example.com:3478,turns:turn.example.com:5349`). Without TURN, people behind mobile/corporate NATs cannot see or hear each other |
+| `STUN_URLS`, `ICE_SERVERS_JSON` | no | Override the default STUN list, or provide a complete ICE server list as JSON |
 | `FFMPEG_PATH` | no | Override the FFmpeg binary (defaults to system FFmpeg) |
 
 `firebase-applet-config.json` in the repository root supplies the Firebase app configuration read by the client and Firebase Admin.

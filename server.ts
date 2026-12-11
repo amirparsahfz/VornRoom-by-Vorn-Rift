@@ -7,6 +7,7 @@ import compression from 'compression';
 import { registerRoutes } from './src/server/routes.ts';
 import { attachWebSocketGateway } from './src/server/ws.ts';
 import { recordApiRequestMetric } from './src/server/security.ts';
+import { ensureSuperAdminFromEnv } from './src/server/bootstrapFromEnv.ts';
 
 async function startServer() {
   const app = express();
@@ -140,6 +141,10 @@ async function startServer() {
   const port = Number(process.env['PORT']) || 3000;
   server.listen(port, '0.0.0.0', () => {
     console.log(`VornRoom server listening on http://0.0.0.0:${port}`);
+    // Runs after listen() so the Railway health check passes even if the database is slow to wake.
+    void ensureSuperAdminFromEnv().catch((err) => {
+      console.error('[bootstrap] Could not create the super admin from environment variables:', err);
+    });
   });
 }
 

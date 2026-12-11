@@ -132,7 +132,29 @@ export function attachWebSocketGateway(server: HttpServer) {
     },
   });
 
+  // Heartbeat: proxies (Railway included) silently drop idle sockets, and half-dead connections
+  // would otherwise keep a participant "online" forever. Ping every 25 s, drop who never answers.
+  const alive = new WeakMap<WebSocket, boolean>();
+  const heartbeat = setInterval(() => {
+    for (const client of wss.clients) {
+      if (alive.get(client) === false) {
+        client.terminate();
+        continue;
+      }
+      alive.set(client, false);
+      try {
+        client.ping();
+      } catch {
+        /* socket closing */
+      }
+    }
+  }, 25_000);
+  heartbeat.unref();
+  wss.on('close', () => clearInterval(heartbeat));
+
   wss.on('connection', async (ws, req) => {
+    alive.set(ws, true);
+    ws.on('pong', () => alive.set(ws, true));
     try {
       const url = new URL(req.url || '/ws', 'http://localhost');
       const rawToken = url.searchParams.get('token') || '';
@@ -214,6 +236,10 @@ export function attachWebSocketGateway(server: HttpServer) {
           });
         }
       }
+
+      // Tell everyone else a fresh socket (new tab, reconnect, new device) just arrived: any
+      // WebRTC connection they hold to this key belongs to the old page and must be rebuilt.
+      broadcastToRoom(tokenPayload.sessionId, 'peer:joined', { participantKey: tokenPayload.participantKey }, tokenPayload.participantKey);
 
       broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
         participantKey: tokenPayload.participantKey,

@@ -47,6 +47,8 @@ export const createPool = () => {
         })
       : new Pool({
           host: process.env['SQL_HOST'],
+          port: Number(process.env['SQL_PORT']) || 5432,
+          ssl: resolveSslOption(`postgres://${process.env['SQL_HOST'] || 'localhost'}`),
           user: process.env['SQL_USER'],
           password: process.env['SQL_PASSWORD'],
           database: process.env['SQL_DB_NAME'],
@@ -689,6 +691,14 @@ function createInMemoryDatabase() {
 
 const hasDbConfig = Boolean(process.env['DATABASE_URL']?.trim() || process.env['SQL_HOST']?.trim());
 
+// The in-memory mock exists only for local previews. In production it would silently
+// "work" while losing every account, class and payment on the next restart, so refuse to boot.
+if (!hasDbConfig && process.env['NODE_ENV'] === 'production') {
+  throw new Error(
+    'DATABASE_URL is not set. Add the Railway Postgres reference variable (${{Postgres.DATABASE_URL}}) to this service.',
+  );
+}
+
 let db: NodePgDatabase<typeof schema>;
 let dbPool: Pool;
 
@@ -698,6 +708,7 @@ if (hasDbConfig) {
     db = drizzle(pool, { schema });
     dbPool = pool;
   } catch (err) {
+    if (process.env['NODE_ENV'] === 'production') throw err;
     console.warn('[AI Studio] Database connection failed — using in-memory mock:', err);
     db = createInMemoryDatabase();
     dbPool = {

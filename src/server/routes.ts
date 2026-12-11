@@ -46,6 +46,7 @@ import { optionalAuth, requireAuth, requireNonGuest, type AuthRequest } from '..
 import { CAPABILITIES, ROOM_TOOL_REGISTRY, type SessionTemplate } from '../shared/capabilities.ts';
 import { registerAdminRoutes } from './adminRoutes.ts';
 import { registerAuthRoutes } from './authRoutes.ts';
+import { getIceServers } from './ice.ts';
 import { analyzeSessionWithGemini, transcribeAudioWithGemini } from './gemini.ts';
 import { createOrganizationWithDefaults, ensureBaselinePlans, ensurePlatformSettings, syncFirebaseUser } from './seed.ts';
 import {
@@ -1907,6 +1908,12 @@ export function registerRoutes(app: Express) {
       console.error('Join room error:', error);
       res.status(500).json({ error: 'Failed to join session.' });
     }
+  });
+
+  // ICE (STUN/TURN) servers for WebRTC. TURN credentials are only given to authenticated room members.
+  app.get('/api/rooms/:sessionId/ice-servers', requireRoomToken, (req: RoomAuthedRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ iceServers: getIceServers(req.roomUser!.participantKey) });
   });
 
   // Live Room Full Snapshot
@@ -4655,10 +4662,23 @@ export function registerRoutes(app: Express) {
         .returning();
 
       if (isFree) {
-        await db
+        // Reserve the seats atomically: two people grabbing the last free ticket at the same
+        // moment must not both succeed (the capacity check above is not enough on its own).
+        const reserved = await db
           .update(webinarTickets)
           .set({ soldCount: sql`${webinarTickets.soldCount} + ${calc.quantity}` })
-          .where(eq(webinarTickets.id, calc.ticket.id));
+          .where(
+            and(
+              eq(webinarTickets.id, calc.ticket.id),
+              sql`(${webinarTickets.capacity} IS NULL OR ${webinarTickets.soldCount} + ${calc.quantity} <= ${webinarTickets.capacity})`,
+            ),
+          )
+          .returning({ id: webinarTickets.id });
+        if (reserved.length === 0) {
+          await db.delete(webinarRegistrations).where(eq(webinarRegistrations.id, registration.id));
+          res.status(409).json({ error: 'ظرفیت این بلیط همین الان تموم شد.' });
+          return;
+        }
         if (calc.appliedCoupon) {
           await db
             .update(webinarCoupons)

@@ -151,9 +151,19 @@ interface FloatingReaction {
   emoji: string;
 }
 
-const ICE_SERVERS: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-};
+/** Used until the server hands over its own list (which may include a TURN relay). */
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+];
+
+interface PeerNegotiationState {
+  makingOffer: boolean;
+  ignoreOffer: boolean;
+  /** The polite side yields when both peers send an offer at the same moment. */
+  polite: boolean;
+  queued: RTCIceCandidateInit[];
+  chain: Promise<void>;
+}
 
 /**
  * Device-adaptive capture budget. A P2P mesh multiplies every sender by the number of
@@ -337,6 +347,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const peerStateRef = useRef<Map<string, PeerNegotiationState>>(new Map());
+  // One stable MediaStream per remote peer: tracks (audio, video, later re-added video) join it.
+  const remoteMediaRef = useRef<Map<string, MediaStream>>(new Map());
+  const iceServersRef = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
+  const meKeyRef = useRef('');
+  const [peerEpoch, setPeerEpoch] = useState(0);
   const stateRefreshTimerRef = useRef<number | null>(null);
   const targetVideoKbpsRef = useRef(videoBitrateCapForDevice());
   const lastStatsRef = useRef<{ bytes: number; at: number } | null>(null);
@@ -659,35 +675,110 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     }
   }, [roomToken, roomFetch, sessionId, isFa]);
 
-  // WebRTC Peer helper
+  useEffect(() => {
+    meKeyRef.current = me?.participantKey ?? '';
+  }, [me]);
+
+  const sendSignal = useCallback((targetKey: string, signal: Record<string, unknown>) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ event: 'webrtc:signal', payload: { targetKey, signal } }));
+    }
+  }, []);
+
+  const dropPeer = useCallback((key: string) => {
+    const pc = peerConnectionsRef.current.get(key);
+    if (pc) {
+      pc.onicecandidate = null;
+      pc.ontrack = null;
+      pc.onnegotiationneeded = null;
+      pc.onconnectionstatechange = null;
+      pc.close();
+    }
+    peerConnectionsRef.current.delete(key);
+    peerStateRef.current.delete(key);
+    remoteMediaRef.current.delete(key);
+    setRemoteStreams((prev) => {
+      if (!prev[key]) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  }, []);
+
+  /**
+   * WebRTC peer helper ("perfect negotiation").
+   *
+   * - One audio and one video transceiver always exist, so the very first offer carries both
+   *   m-lines even when the camera or mic is off. Turning a device on later is a plain
+   *   replaceTrack() with no renegotiation, which is what used to leave people seeing only
+   *   themselves.
+   * - Offers from both sides at once (glare) are resolved by the polite/impolite rule.
+   * - ICE candidates that arrive early are queued until the remote description exists.
+   */
   const createOrGetPeer = useCallback(
-    (targetKey: string, initiator: boolean) => {
+    (targetKey: string) => {
       const existing = peerConnectionsRef.current.get(targetKey);
       if (existing) return existing;
       const useEncodedFrames = Boolean(e2eeKeyRef.current && supportsEncodedMediaTransforms());
-      const rtcConfig: RTCConfiguration & { encodedInsertableStreams?: boolean } = useEncodedFrames
-        ? { ...ICE_SERVERS, encodedInsertableStreams: true }
-        : ICE_SERVERS;
+      const rtcConfig: RTCConfiguration & { encodedInsertableStreams?: boolean } = {
+        iceServers: iceServersRef.current,
+        ...(useEncodedFrames ? { encodedInsertableStreams: true } : {}),
+      };
       const pc = new RTCPeerConnection(rtcConfig);
+      const state: PeerNegotiationState = {
+        makingOffer: false,
+        ignoreOffer: false,
+        polite: meKeyRef.current > targetKey,
+        queued: [],
+        chain: Promise.resolve(),
+      };
       peerConnectionsRef.current.set(targetKey, pc);
+      peerStateRef.current.set(targetKey, state);
 
-      if (localStreamRef.current) {
-        for (const track of localStreamRef.current.getTracks()) {
-          const sender = pc.addTrack(track, localStreamRef.current);
-          if (useEncodedFrames && e2eeKeyRef.current) {
-            attachEncodedSenderTransform(sender, e2eeKeyRef.current);
-          }
+      const local = localStreamRef.current;
+      const outgoingVideo = screenStreamRef.current?.getVideoTracks()[0] ?? local?.getVideoTracks()[0] ?? null;
+      const outgoingAudio = local?.getAudioTracks()[0] ?? null;
+      for (const kind of ['audio', 'video'] as const) {
+        const transceiver = pc.addTransceiver(kind, { direction: 'sendrecv', streams: local ? [local] : [] });
+        const track = kind === 'audio' ? outgoingAudio : outgoingVideo;
+        if (track) void transceiver.sender.replaceTrack(track).catch(() => {});
+        if (useEncodedFrames && e2eeKeyRef.current) {
+          attachEncodedSenderTransform(transceiver.sender, e2eeKeyRef.current);
         }
       }
 
       pc.onicecandidate = (e) => {
-        if (e.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(
-            JSON.stringify({
-              event: 'webrtc:signal',
-              payload: { targetKey, signal: { type: 'candidate', candidate: e.candidate } },
-            }),
-          );
+        if (e.candidate) sendSignal(targetKey, { type: 'candidate', candidate: e.candidate });
+      };
+
+      pc.onnegotiationneeded = async () => {
+        try {
+          state.makingOffer = true;
+          await pc.setLocalDescription();
+          sendSignal(targetKey, { type: 'sdp', description: pc.localDescription });
+        } catch (err) {
+          console.error('WebRTC negotiation error:', err);
+        } finally {
+          state.makingOffer = false;
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed') {
+          try {
+            pc.restartIce();
+          } catch {
+            /* closed */
+          }
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'closed') return;
+        if (pc.connectionState === 'failed' && peerConnectionsRef.current.get(targetKey) === pc) {
+          // Rebuild from scratch; the effect below re-offers if this side owns the offer.
+          dropPeer(targetKey);
+          setPeerEpoch((n) => n + 1);
         }
       };
 
@@ -695,29 +786,68 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         if (useEncodedFrames && e2eeKeyRef.current && e.receiver) {
           attachEncodedReceiverTransform(e.receiver, e2eeKeyRef.current);
         }
-        const [stream] = e.streams;
-        if (stream) {
-          setRemoteStreams((prev) => ({ ...prev, [targetKey]: stream }));
+        let stream = remoteMediaRef.current.get(targetKey);
+        if (!stream) {
+          stream = new MediaStream();
+          remoteMediaRef.current.set(targetKey, stream);
         }
+        if (!stream.getTracks().includes(e.track)) stream.addTrack(e.track);
+        const ready = stream;
+        setRemoteStreams((prev) => ({ ...prev, [targetKey]: ready }));
       };
-
-      if (initiator) {
-        void pc.createOffer().then(async (offer) => {
-          await pc.setLocalDescription(offer);
-          if (wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(
-              JSON.stringify({
-                event: 'webrtc:signal',
-                payload: { targetKey, signal: { type: 'sdp', description: pc.localDescription } },
-              }),
-            );
-          }
-        });
-      }
 
       return pc;
     },
-    [],
+    [sendSignal, dropPeer],
+  );
+
+  const handleSignal = useCallback(
+    (fromKey: string, sig: { type: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => {
+      // A fresh offer for a connection that already died means the other side restarted.
+      const stale = peerConnectionsRef.current.get(fromKey);
+      if (
+        stale &&
+        sig.type === 'sdp' &&
+        sig.description?.type === 'offer' &&
+        (stale.connectionState === 'failed' || stale.connectionState === 'closed')
+      ) {
+        dropPeer(fromKey);
+      }
+      const pc = createOrGetPeer(fromKey);
+      const state = peerStateRef.current.get(fromKey);
+      if (!state) return;
+
+      // Strictly one signal at a time per peer, in arrival order.
+      state.chain = state.chain
+        .then(async () => {
+          if (sig.type === 'sdp' && sig.description) {
+            const description = sig.description;
+            const offerCollision = description.type === 'offer' && (state.makingOffer || pc.signalingState !== 'stable');
+            state.ignoreOffer = !state.polite && offerCollision;
+            if (state.ignoreOffer) return;
+            await pc.setRemoteDescription(description);
+            for (const queued of state.queued.splice(0)) {
+              await pc.addIceCandidate(queued).catch(() => {});
+            }
+            if (description.type === 'offer') {
+              await pc.setLocalDescription();
+              sendSignal(fromKey, { type: 'sdp', description: pc.localDescription });
+            }
+          } else if (sig.type === 'candidate' && sig.candidate) {
+            if (!pc.remoteDescription) {
+              state.queued.push(sig.candidate);
+            } else {
+              try {
+                await pc.addIceCandidate(sig.candidate);
+              } catch (err) {
+                if (!state.ignoreOffer) console.warn('ICE candidate rejected:', err);
+              }
+            }
+          }
+        })
+        .catch((err) => console.error('WebRTC signal error:', err));
+    },
+    [createOrGetPeer, dropPeer, sendSignal],
   );
 
   // WebSocket lifecycle with bounded exponential retry
@@ -910,21 +1040,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                 candidate?: RTCIceCandidateInit;
               };
               if (!fromKey || !sig) break;
-              const pc = createOrGetPeer(fromKey, false);
-              if (sig.type === 'sdp' && sig.description) {
-                await pc.setRemoteDescription(new RTCSessionDescription(sig.description));
-                if (sig.description.type === 'offer') {
-                  const ans = await pc.createAnswer();
-                  await pc.setLocalDescription(ans);
-                  ws.send(
-                    JSON.stringify({
-                      event: 'webrtc:signal',
-                      payload: { targetKey: fromKey, signal: { type: 'sdp', description: pc.localDescription } },
-                    }),
-                  );
-                }
-              } else if (sig.type === 'candidate' && sig.candidate) {
-                await pc.addIceCandidate(new RTCIceCandidate(sig.candidate));
+              handleSignal(fromKey, sig);
+              break;
+            }
+            case 'peer:joined': {
+              // The other side opened a new page/socket, so our old connection to them is dead.
+              const joinedKey = String(msg.payload['participantKey'] || '');
+              if (joinedKey && peerConnectionsRef.current.has(joinedKey)) {
+                dropPeer(joinedKey);
+                setPeerEpoch((n) => n + 1);
               }
               break;
             }
@@ -939,10 +1063,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           setWsStatus('disconnected');
           return;
         }
-        if (reconnectAttemptRef.current < 5) {
+        if (reconnectAttemptRef.current < 12) {
           reconnectAttemptRef.current += 1;
           setWsStatus('reconnecting');
-          const delay = Math.min(8000, 1000 * 2 ** (reconnectAttemptRef.current - 1));
+          const delay = Math.min(10_000, 1000 * 2 ** (reconnectAttemptRef.current - 1));
           reconnectTimerRef.current = window.setTimeout(connectWs, delay);
         } else {
           setWsStatus('disconnected');
@@ -961,7 +1085,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       }
       wsRef.current?.close();
     };
-  }, [roomToken, loadRoomState, createOrGetPeer, isFa]);
+  }, [roomToken, loadRoomState, handleSignal, dropPeer, isFa]);
 
   // Initiate WebRTC peer connections and prune disconnected participants cleanly
   useEffect(() => {
@@ -970,18 +1094,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       participants.filter((p) => p.status === 'joined' && p.isOnline && p.participantKey !== me.participantKey).map((p) => p.participantKey),
     );
 
-    peerConnectionsRef.current.forEach((pc, key) => {
-      if (!activeOnlineKeys.has(key)) {
-        pc.close();
-        peerConnectionsRef.current.delete(key);
-        setRemoteStreams((prev) => {
-          if (!prev[key]) return prev;
-          const copy = { ...prev };
-          delete copy[key];
-          return copy;
-        });
-      }
-    });
+    for (const key of Array.from(peerConnectionsRef.current.keys())) {
+      if (!activeOnlineKeys.has(key)) dropPeer(key);
+    }
 
     for (const p of participants) {
       if (
@@ -990,10 +1105,28 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         p.participantKey !== me.participantKey &&
         me.participantKey < p.participantKey
       ) {
-        createOrGetPeer(p.participantKey, true);
+        // Creating the connection is enough: onnegotiationneeded sends the first offer.
+        createOrGetPeer(p.participantKey);
       }
     }
-  }, [roomToken, waitingInLobby, me, wsStatus, participants, createOrGetPeer]);
+  }, [roomToken, waitingInLobby, me, wsStatus, participants, createOrGetPeer, dropPeer, peerEpoch]);
+
+  // Ask the server for STUN/TURN servers once we hold a room token.
+  useEffect(() => {
+    if (!roomToken) return;
+    let cancelled = false;
+    void roomFetch(`/api/rooms/${sessionId}/ice-servers`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && Array.isArray(d.iceServers) && d.iceServers.length > 0) {
+          iceServersRef.current = d.iceServers as RTCIceServer[];
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [roomToken, roomFetch, sessionId]);
 
   // WebRTC quality monitoring + adaptive sender bitrate.
   // Runs every 5 s over the existing peer connections: reads inbound bitrate / RTT /
@@ -1120,20 +1253,19 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     }
   };
 
-  const syncTrackToPeers = async (track: MediaStreamTrack, stream: MediaStream) => {
-    for (const [targetKey, pc] of peerConnectionsRef.current.entries()) {
-      const existingSender = pc.getSenders().find((s) => s.track?.kind === track.kind);
-      if (existingSender) {
-        await existingSender.replaceTrack(track).catch(() => {});
-      } else {
-        pc.addTrack(track, stream);
-        try {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          emitWs('webrtc:signal', { targetKey, signal: { type: 'sdp', description: pc.localDescription } });
-        } catch {
-          // Ignore renegotiation race
+  /** Swap the outgoing track on every peer. No renegotiation needed: the transceivers already exist. */
+  const syncTrackToPeers = async (track: MediaStreamTrack | null, stream: MediaStream | null, kind?: 'audio' | 'video') => {
+    const wanted = track?.kind ?? kind;
+    if (!wanted) return;
+    for (const pc of peerConnectionsRef.current.values()) {
+      const transceiver = pc.getTransceivers().find((t) => t.receiver.track.kind === wanted);
+      if (transceiver) {
+        await transceiver.sender.replaceTrack(track).catch(() => {});
+        if (track && (transceiver.direction === 'recvonly' || transceiver.direction === 'inactive')) {
+          transceiver.direction = 'sendrecv';
         }
+      } else if (track && stream) {
+        pc.addTrack(track, stream);
       }
     }
   };
@@ -1273,10 +1405,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       screenStreamRef.current = null;
       setScreenSharing(false);
       // Restore camera track to peers if enabled
-      const camTrack = localStreamRef.current?.getVideoTracks()[0];
-      if (camTrack && localStreamRef.current) {
-        void syncTrackToPeers(camTrack, localStreamRef.current);
-      }
+      void syncTrackToPeers(localStreamRef.current?.getVideoTracks()[0] ?? null, localStreamRef.current, 'video');
       emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: camEnabled && !audioOnly, screenSharing: false });
       return;
     }
@@ -1298,10 +1427,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         screenTrack.onended = () => {
           setScreenSharing(false);
           screenStreamRef.current = null;
-          const camTrack = localStreamRef.current?.getVideoTracks()[0];
-          if (camTrack && localStreamRef.current) {
-            void syncTrackToPeers(camTrack, localStreamRef.current);
-          }
+          void syncTrackToPeers(localStreamRef.current?.getVideoTracks()[0] ?? null, localStreamRef.current, 'video');
           emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: camEnabled && !audioOnly, screenSharing: false });
         };
       }
@@ -1318,6 +1444,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     aiStandaloneStreamRef.current?.getTracks().forEach((tr) => tr.stop());
     peerConnectionsRef.current.forEach((pc) => pc.close());
     peerConnectionsRef.current.clear();
+    peerStateRef.current.clear();
+    remoteMediaRef.current.clear();
     wsRef.current?.close();
     navigate(firebaseUser ? '/dashboard' : '/');
   };
@@ -2705,7 +2833,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                                 className="w-full h-full object-contain scale-x-[-1]"
                               />
                             ) : showRemoteCam ? (
-                              <RemoteVideo stream={remoteStream} speakerId={selectedSpeakerId} />
+                              <RemoteVideo stream={remoteStream} />
                             ) : (
                               <div className="flex flex-col items-center gap-2 text-[#F8F4E9]">
                                 <div className="w-14 h-14 rounded-full bg-gradient-to-br from-[#502D55] via-[#935073] to-[#F6DBC0]/80 flex items-center justify-center text-lg font-bold shadow-lg">
@@ -2772,7 +2900,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                                   className="w-full h-full object-contain scale-x-[-1]"
                                 />
                               ) : showRemoteCam ? (
-                                <RemoteVideo stream={remoteStream} speakerId={selectedSpeakerId} />
+                                <RemoteVideo stream={remoteStream} />
                               ) : (
                                 <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#502D55] via-[#935073] to-[#F6DBC0]/80 flex items-center justify-center text-sm font-bold text-[#F8F4E9]">
                                   {p.displayName.slice(0, 1)}
@@ -2833,7 +2961,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                               className="w-full h-full object-contain scale-x-[-1]"
                             />
                           ) : showRemoteCam ? (
-                            <RemoteVideo stream={remoteStream} speakerId={selectedSpeakerId} />
+                            <RemoteVideo stream={remoteStream} />
                           ) : (
                             <div className="flex flex-col items-center gap-1.5 text-[#F8F4E9]">
                               <div
@@ -4043,22 +4171,54 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           </motion.div>
         )}
       </AnimatePresence>
+      {/* Sound for every remote peer, independent of whether their camera tile is visible. */}
+      {Object.entries(remoteStreams).map(([key, stream]) => (
+        <RemoteAudio key={key} stream={stream} speakerId={selectedSpeakerId} />
+      ))}
     </div>
   );
 };
 
-const RemoteVideo: React.FC<{ stream: MediaStream; speakerId?: string }> = ({ stream, speakerId }) => {
+/**
+ * Video only. Sound is played by <RemoteAudio>, which stays mounted even when the camera tile
+ * is not shown (camera off, audio-only mode, or a participant outside the visible stage).
+ */
+const RemoteVideo: React.FC<{ stream: MediaStream }> = ({ stream }) => {
   const ref = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
-    const el = ref.current as (HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = stream;
+    void el.play().catch(() => {});
+    return () => {
+      el.srcObject = null;
+    };
+  }, [stream]);
+  return <video ref={ref} autoPlay playsInline muted className="w-full h-full object-contain bg-[#140819]" />;
+};
+
+const RemoteAudio: React.FC<{ stream: MediaStream; speakerId?: string }> = ({ stream, speakerId }) => {
+  const ref = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    const el = ref.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
     if (!el) return;
     el.srcObject = stream;
     if (speakerId && typeof el.setSinkId === 'function') {
       void el.setSinkId(speakerId).catch(() => {});
     }
+    const tryPlay = () => el.play().catch(() => false);
+    void tryPlay();
+    // Browsers may block autoplay until the page was touched; retry on the next interaction.
+    const resume = () => {
+      void el.play().catch(() => {});
+    };
+    document.addEventListener('pointerdown', resume, { once: true });
+    document.addEventListener('keydown', resume, { once: true });
     return () => {
+      document.removeEventListener('pointerdown', resume);
+      document.removeEventListener('keydown', resume);
       el.srcObject = null;
     };
   }, [stream, speakerId]);
-  return <video ref={ref} autoPlay playsInline className="w-full h-full object-contain bg-[#140819]" />;
+  return <audio ref={ref} autoPlay className="hidden" />;
 };
