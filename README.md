@@ -30,10 +30,10 @@ docs/             architecture/security/performance documentation
 
 ## Local development
 
-Requirements: Node.js 22+, npm, and a PostgreSQL database (for DB-backed features).
+Requirements: Node.js 24.12+, npm, and PostgreSQL. Use a real PostgreSQL database for local development and production; the in-memory fallback is development-only and is not suitable for validating persistence or realtime behavior.
 
 ```bash
-npm install            # .npmrc already sets legacy-peer-deps
+npm ci                 # install the exact package-lock.json dependency tree
 cp .env.example .env   # then fill in the values you need
 npm run dev            # Express + Vite middleware on http://localhost:3000
 ```
@@ -56,8 +56,8 @@ Only the ones you use are required. `DATABASE_URL` is preferred; the `SQL_*` var
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | yes (or `SQL_*`) | PostgreSQL connection string |
-| `DATABASE_SSL` | no | `true`/`false`; inferred from the URL when omitted |
-| `SQL_HOST`, `SQL_PORT`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` | fallback | Used when `DATABASE_URL` is absent |
+| `DATABASE_SSL` | no | `true`/`false`; inferred from the database host when omitted. Remote hosts use verified TLS by default; localhost and Railway private-network hosts do not |
+| `SQL_HOST`, `SQL_PORT`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | fallback | Used when `DATABASE_URL` is absent |
 | `PORT` | platform | HTTP port; defaults to `3000` |
 | `NODE_ENV` | yes in production | Must be `production` so the server serves `dist/` |
 | `STORAGE_DIR` | no | Filesystem root for uploads/recordings; defaults to `./storage` |
@@ -69,13 +69,12 @@ Only the ones you use are required. `DATABASE_URL` is preferred; the `SQL_*` var
 | `FIREBASE_API_KEY` | yes | Firebase client API key |
 | `GEMINI_API_KEY` | optional | Google GenAI features |
 | `SMS_PROVIDER_API_KEY`, `EMAIL_PROVIDER_API_KEY` | optional | OTP / email delivery |
-| `WEBHOOK_SIGNING_SECRET` | optional | Outbound webhook signatures |
-| `BOOTSTRAP_SETUP_SECRET` | first boot | Protects the initial admin setup |
-| `SUPER_ADMIN_USERNAME`, `SUPER_ADMIN_PASSWORD` | recommended | The server creates this super admin automatically on first boot (username: 3+ chars `a-z 0-9 . _ -`; password: 10+ chars with letters and digits). Also used by `npm run bootstrap:admin` |
-| `SUPER_ADMIN_RESET_PASSWORD` | no | Set to `true` for one deploy to overwrite that super admin's password from `SUPER_ADMIN_PASSWORD` (and sign out its sessions). Remove it afterwards |
-| `SUPER_ADMIN_DISPLAY_NAME`, `SUPER_ADMIN_EMAIL` | no | Optional profile fields for the auto-created super admin |
-| `TURN_URLS` + (`TURN_USERNAME` + `TURN_CREDENTIAL` or `TURN_SECRET`) | strongly recommended | TURN relay for WebRTC (e.g. `turn:turn.example.com:3478,turns:turn.example.com:5349`). Without TURN, people behind mobile/corporate NATs cannot see or hear each other |
-| `STUN_URLS`, `ICE_SERVERS_JSON` | no | Override the default STUN list, or provide a complete ICE server list as JSON |
+| `WEBHOOK_SIGNING_SECRET` | optional | Fallback key for outbound webhook signatures |
+| `WEBHOOK_SECRET_KEY` | required to create webhooks | Stable secret of at least 32 characters used to encrypt webhook signing secrets at rest; keep it unchanged or existing encrypted webhooks cannot be delivered |
+| `BOOTSTRAP_SETUP_SECRET` | manual first boot only | Required to protect the one-time web setup flow when not using environment-based bootstrap |
+| `SUPER_ADMIN_USERNAME`, `SUPER_ADMIN_PASSWORD` | first boot | Railway creates the initial Superadmin from these values during pre-deploy. Password must be at least 10 characters and contain letters and numbers. |
+| `SUPER_ADMIN_DISPLAY_NAME`, `SUPER_ADMIN_EMAIL` | no | Optional profile fields for the initial Superadmin account |
+| `TURN_SERVER_URLS`, `TURN_SERVER_USERNAME`, `TURN_SERVER_CREDENTIAL` | recommended for public classes | Optional TURN relay configuration; comma-separated `turn:`/`turns:` URLs and the TURN provider credentials |
 | `FFMPEG_PATH` | no | Override the FFmpeg binary (defaults to system FFmpeg) |
 
 `firebase-applet-config.json` in the repository root supplies the Firebase app configuration read by the client and Firebase Admin.
@@ -91,16 +90,20 @@ The repository ships with `railway.json` and `nixpacks.toml`, so a Railway servi
    - `NODE_ENV=production`
    - `APP_URL` — the public Railway domain (`https://<service>.up.railway.app`).
    - `ZARINPAL_MERCHANT_ID` — your Zarinpal merchant ID. Register these callback URLs in the Zarinpal panel: `${APP_URL}/api/payments/zarinpal/org` for plan upgrades and `${APP_URL}/api/payments/zarinpal/webinar` for webinar tickets.
-   - `ROOM_TOKEN_SECRET`, `FIREBASE_API_KEY` and any optional providers you use.
-   - `DATABASE_SSL=true` if your Postgres connection requires TLS.
-4. Before each deploy Railway runs `npx drizzle-kit push --force --config=src/db/drizzle.config.ts` (see `railway.json`), which applies `src/db/schema.ts` to the database.
-5. Health checks use the liveness endpoint `/api/health/live` (no database dependency). `/api/health` remains a readiness probe that returns `503` when the database is unreachable.
-6. Add a **Volume** mounted at `/data` and set `STORAGE_DIR=/data` so uploads and recordings survive redeploys. Without a volume, Railway's filesystem is ephemeral.
+   - `SUPER_ADMIN_USERNAME` and `SUPER_ADMIN_PASSWORD` — choose the username and password you want for your first Superadmin. These are read by the automatic `bootstrap:admin` step. Set them before the first successful deploy. `SUPER_ADMIN_DISPLAY_NAME` and `SUPER_ADMIN_EMAIL` are optional.
+   - `DATABASE_SSL` is inferred by default: Railway private Postgres hosts use an unencrypted private connection, while public database hosts use verified TLS. Override it only when your provider requires a specific setting.
+   - For reliable media connectivity across restrictive firewalls/NATs, configure a TURN provider with `TURN_SERVER_URLS`, `TURN_SERVER_USERNAME`, and `TURN_SERVER_CREDENTIAL`. Without TURN, the app uses STUN only and some users may not connect directly.
+   - For webhooks, set a stable random `WEBHOOK_SECRET_KEY` with at least 32 characters. Do not rotate it without re-encrypting stored webhook secrets; existing older plaintext secrets are upgraded during webhook delivery after the key is configured.
+4. Before each deploy Railway runs `npm run db:push` and `npm run bootstrap:admin` (see `railway.json`). Schema changes are applied without Drizzle's destructive `--force` option; review/backup the database before shipping schema changes that remove or change existing columns.
+5. The bootstrap script creates the Superadmin only if the first-time setup has not already been completed. After creation, the bootstrap is permanently locked; changing Railway variables later does not rotate the account password. Change credentials through the app's account/security flow.
+6. Health checks use the liveness endpoint `/api/health/live` (no database dependency). `/api/health` remains a readiness probe that returns `503` when the database is unreachable.
+7. Add a **Volume** mounted at `/data` and set `STORAGE_DIR=/data` so uploads and recordings survive redeploys. Without a volume, Railway's filesystem is ephemeral.
 
 Railway terminates TLS at its proxy; the Express server already trusts the proxy and sets HSTS when `NODE_ENV=production`.
 
 ### Deployment notes
 
+- Node.js `24.12.0` or newer is required by the current Firebase dependency tree; `.nvmrc`, `.node-version`, `package.json`, and `nixpacks.toml` are aligned to Node 24.
 - `tsx` is a production dependency because the server runs TypeScript directly (`npm run start`).
 - Static `dist/assets/*` responses are cached immutably; `index.html` is always revalidated.
 - WebSocket clients use the same origin and port as the HTTP server, so no extra Railway service or port is needed.

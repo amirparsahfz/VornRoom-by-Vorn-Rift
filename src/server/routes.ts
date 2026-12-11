@@ -5,7 +5,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
 import { and, desc, eq, ilike, isNull, sql } from 'drizzle-orm';
-import { db, dbPool } from '../db/index.ts';
+import { db, dbPool, isPostgresConfigured } from '../db/index.ts';
 import {
   aiArtifacts,
   announcements,
@@ -46,7 +46,6 @@ import { optionalAuth, requireAuth, requireNonGuest, type AuthRequest } from '..
 import { CAPABILITIES, ROOM_TOOL_REGISTRY, type SessionTemplate } from '../shared/capabilities.ts';
 import { registerAdminRoutes } from './adminRoutes.ts';
 import { registerAuthRoutes } from './authRoutes.ts';
-import { getIceServers } from './ice.ts';
 import { analyzeSessionWithGemini, transcribeAudioWithGemini } from './gemini.ts';
 import { createOrganizationWithDefaults, ensureBaselinePlans, ensurePlatformSettings, syncFirebaseUser } from './seed.ts';
 import {
@@ -60,6 +59,7 @@ import {
   assertSafeWebhookUrl,
   detectAllowedMimeFromBuffer,
   dispatchWebhookEvent,
+  encryptWebhookSecret,
   ensureStorageDir,
   hashApiKey,
   hashSecret,
@@ -128,6 +128,8 @@ async function getOrgAccess(userId: number, organizationId: string) {
         eq(organizationMemberships.userId, userId),
         eq(organizationMemberships.organizationId, organizationId),
         eq(organizationMemberships.status, 'active'),
+        eq(organizations.status, 'active'),
+        eq(organizations.emergencyDisabled, false),
       ),
     );
   return rows[0] ?? null;
@@ -135,6 +137,31 @@ async function getOrgAccess(userId: number, organizationId: string) {
 
 function hasCap(capabilities: string[], required: string): boolean {
   return capabilities.includes(required);
+}
+
+/** A tenant admin may only delegate capabilities they personally possess. */
+function canGrantCapabilities(actorCapabilities: string[], requestedCapabilities: string[]): boolean {
+  const actorSet = new Set(actorCapabilities);
+  return requestedCapabilities.every((capability) => actorSet.has(capability));
+}
+
+function configuredIceServers() {
+  const servers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+    { urls: 'stun:stun.l.google.com:19302' },
+  ];
+  const urls = (process.env['TURN_SERVER_URLS'] || '')
+    .split(',')
+    .map((url) => url.trim())
+    .filter(Boolean);
+  const username = process.env['TURN_SERVER_USERNAME']?.trim();
+  const credential = process.env['TURN_SERVER_CREDENTIAL'];
+
+  // TURN credentials are returned only to a participant with a valid room
+  // token. Use provider-issued, short-lived credentials where available.
+  if (urls.length > 0 && username && credential) {
+    servers.push({ urls, username, credential });
+  }
+  return servers;
 }
 
 type PlanCheckoutPrep =
@@ -380,6 +407,10 @@ export function registerRoutes(app: Express) {
   // Readiness probe for Railway / Kubernetes / Uptime monitors
   app.get('/api/health', async (_req, res) => {
     try {
+      if (!isPostgresConfigured) {
+        res.status(503).json({ ok: false, service: 'vornroom', db: 'not_configured' });
+        return;
+      }
       await dbPool.query('SELECT 1');
       res.json({ ok: true, service: 'vornroom', db: 'connected', timestamp: new Date().toISOString() });
     } catch (error) {
@@ -793,6 +824,10 @@ export function registerRoutes(app: Express) {
         res.status(400).json({ error: 'Role name and at least one valid capability are required.' });
         return;
       }
+      if (!canGrantCapabilities(access.role.capabilities, safeCaps)) {
+        res.status(403).json({ error: 'You cannot create a role with permissions you do not have.' });
+        return;
+      }
 
       const [created] = await db
         .insert(roles)
@@ -862,6 +897,10 @@ export function registerRoutes(app: Express) {
         );
         if (safeCaps.length === 0) {
           res.status(400).json({ error: 'At least one valid capability is required.' });
+          return;
+        }
+        if (!canGrantCapabilities(access.role.capabilities, safeCaps)) {
+          res.status(403).json({ error: 'You cannot grant permissions you do not have.' });
           return;
         }
         patch.capabilities = safeCaps;
@@ -1026,6 +1065,10 @@ export function registerRoutes(app: Express) {
         res.status(400).json({ error: 'Invalid role selected.' });
         return;
       }
+      if (!canGrantCapabilities(access.role.capabilities, roleRow.capabilities)) {
+        res.status(403).json({ error: 'You cannot assign a role with permissions you do not have.' });
+        return;
+      }
 
       const [existingUser] = await db.select().from(users).where(eq(users.email, email));
       const [inserted] = await db
@@ -1172,6 +1215,10 @@ export function registerRoutes(app: Express) {
         res.status(400).json({ error: 'Valid roleId required' });
         return;
       }
+      if (!canGrantCapabilities(access.role.capabilities, roleRow.capabilities)) {
+        res.status(403).json({ error: 'You cannot assign a role with permissions you do not have.' });
+        return;
+      }
 
       let importedCount = 0;
       for (const r of rows) {
@@ -1255,6 +1302,10 @@ export function registerRoutes(app: Express) {
           .where(and(eq(roles.id, nextRoleId), eq(roles.organizationId, access.org.id)));
         if (!roleRow) {
           res.status(400).json({ error: 'Selected role does not belong to this organization.' });
+          return;
+        }
+        if (!canGrantCapabilities(access.role.capabilities, roleRow.capabilities)) {
+          res.status(403).json({ error: 'You cannot assign a role with permissions you do not have.' });
           return;
         }
         patch.roleId = roleRow.id;
@@ -1701,7 +1752,7 @@ export function registerRoutes(app: Express) {
         .select()
         .from(organizations)
         .where(eq(organizations.id, sessionRow.organizationId));
-      if (!orgRow || orgRow.emergencyDisabled) {
+      if (!orgRow || orgRow.status !== 'active' || orgRow.emergencyDisabled) {
         res.status(403).json({ error: 'Workspace access is currently suspended.' });
         return;
       }
@@ -1884,6 +1935,16 @@ export function registerRoutes(app: Express) {
         capabilities: participantRow.roomCapabilities,
       });
 
+      // The live client relies on this key to deterministically decide which
+      // peer creates the WebRTC offer. Returning the raw DB row here leaves
+      // participantKey undefined and prevents every peer connection starting.
+      const participantWithKey = {
+        ...participantRow,
+        participantKey: participantRow.userId
+          ? `u_${participantRow.userId}`
+          : participantRow.guestId || participantKey,
+      };
+
       if (initialStatus === 'joined') {
         void dispatchWebhookEvent(sessionRow.organizationId, 'participant.joined', {
           sessionId: sessionRow.id,
@@ -1896,7 +1957,8 @@ export function registerRoutes(app: Express) {
 
       res.json({
         roomToken,
-        participant: participantRow,
+        participant: participantWithKey,
+        iceServers: configuredIceServers(),
         session: sessionRow,
         organization: {
           id: orgRow.id,
@@ -1908,12 +1970,6 @@ export function registerRoutes(app: Express) {
       console.error('Join room error:', error);
       res.status(500).json({ error: 'Failed to join session.' });
     }
-  });
-
-  // ICE (STUN/TURN) servers for WebRTC. TURN credentials are only given to authenticated room members.
-  app.get('/api/rooms/:sessionId/ice-servers', requireRoomToken, (req: RoomAuthedRequest, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ iceServers: getIceServers(req.roomUser!.participantKey) });
   });
 
   // Live Room Full Snapshot
@@ -1939,11 +1995,15 @@ export function registerRoutes(app: Express) {
         .from(sessionParticipants)
         .where(eq(sessionParticipants.sessionId, sessionRow.id));
 
-      const me = participants.find((p) => p.id === roomUser.participantId);
-      if (!me || me.status === 'removed' || me.status === 'banned') {
+      const meRow = participants.find((p) => p.id === roomUser.participantId);
+      if (!meRow || meRow.status === 'removed' || meRow.status === 'banned') {
         res.status(403).json({ error: 'Access revoked' });
         return;
       }
+      const me = {
+        ...meRow,
+        participantKey: meRow.userId ? `u_${meRow.userId}` : meRow.guestId || meRow.id,
+      };
 
       const mediaStates = getOnlineMediaStates(sessionRow.id);
       const mappedParticipants = participants.map((p) => {
@@ -2246,7 +2306,12 @@ export function registerRoutes(app: Express) {
         res.status(403).json({ error: 'Private asset' });
         return;
       }
-      const token = signDownloadToken('asset', asset.id, asset.organizationId, 600);
+      const isHost = roomUser.role === 'host';
+      if (!asset.allowDownload && !isHost) {
+        res.status(403).json({ error: 'Host has disabled downloads for this file.' });
+        return;
+      }
+      const token = signDownloadToken('asset', asset.id, asset.organizationId, 600, isHost);
       res.json({ url: `/api/downloads/${token}` });
     } catch (error) {
       console.error('Signed URL error:', error);
@@ -2268,6 +2333,10 @@ export function registerRoutes(app: Express) {
           .where(and(eq(uploadedAssets.id, verified.resourceId), eq(uploadedAssets.organizationId, verified.organizationId)));
         if (!asset) {
           res.status(404).end();
+          return;
+        }
+        if (!asset.allowDownload && verified.allowDownloadOverride !== true) {
+          res.status(403).json({ error: 'Host has disabled downloads for this file.' });
           return;
         }
         const full = resolveSafeStoragePath(asset.storageKey);
@@ -3753,7 +3822,13 @@ export function registerRoutes(app: Express) {
         .orderBy(desc(apiKeys.createdAt));
 
       const hooks = await db
-        .select()
+        .select({
+          id: webhookEndpoints.id,
+          url: webhookEndpoints.url,
+          events: webhookEndpoints.events,
+          active: webhookEndpoints.active,
+          createdAt: webhookEndpoints.createdAt,
+        })
         .from(webhookEndpoints)
         .where(eq(webhookEndpoints.organizationId, access.org.id));
       const deliveries = await db
@@ -3784,7 +3859,15 @@ export function registerRoutes(app: Express) {
         return;
       }
       const name = String(req.body?.name || 'Integration Key').trim().slice(0, 80);
-      const scopes = Array.isArray(req.body?.scopes) ? req.body.scopes.map(String) : ['sessions:read', 'attendance:read'];
+      const allowedScopes = new Set(['sessions:read', 'attendance:read']);
+      const requestedScopes = Array.isArray(req.body?.scopes)
+        ? [...new Set(req.body.scopes.map(String))]
+        : ['sessions:read', 'attendance:read'];
+      if (requestedScopes.some((scope) => !allowedScopes.has(scope))) {
+        res.status(400).json({ error: 'One or more API scopes are unsupported.' });
+        return;
+      }
+      const scopes = requestedScopes;
       const rawKey = `fv_live_${crypto.randomBytes(24).toString('base64url')}`;
       const [created] = await db
         .insert(apiKeys)
@@ -3851,16 +3934,33 @@ export function registerRoutes(app: Express) {
       }
       const events = Array.isArray(req.body?.events) ? req.body.events.map(String) : ['session.created', 'session.ended'];
       const secret = crypto.randomBytes(20).toString('hex');
+      let encryptedSecret: string;
+      try {
+        encryptedSecret = encryptWebhookSecret(secret);
+      } catch (keyError) {
+        console.error('Webhook encryption is not configured:', keyError);
+        res.status(503).json({ error: 'برای ساخت وب‌هوک، WEBHOOK_SECRET_KEY را در تنظیمات سرور قرار دهید.' });
+        return;
+      }
       const [hook] = await db
         .insert(webhookEndpoints)
         .values({
           organizationId: access.org.id,
           url: safeUrl.toString(),
-          secretHash: secret,
+          secretHash: encryptedSecret,
           events,
         })
         .returning();
-      res.status(201).json({ webhook: hook, signingSecretOnce: secret });
+      res.status(201).json({
+        webhook: {
+          id: hook.id,
+          url: hook.url,
+          events: hook.events,
+          active: hook.active,
+          createdAt: hook.createdAt,
+        },
+        signingSecretOnce: secret,
+      });
     } catch (error) {
       console.error('Webhook create error:', error);
       res.status(500).json({ error: 'Unable to register webhook.' });
@@ -3906,8 +4006,17 @@ export function registerRoutes(app: Express) {
         res.status(401).json({ error: 'Invalid or revoked API key' });
         return;
       }
+      const [orgRow] = await db
+        .select({ status: organizations.status, emergencyDisabled: organizations.emergencyDisabled })
+        .from(organizations)
+        .where(eq(organizations.id, keyRow.organizationId))
+        .limit(1);
+      if (!orgRow || orgRow.status !== 'active' || orgRow.emergencyDisabled) {
+        res.status(403).json({ error: 'Workspace access is currently suspended.' });
+        return;
+      }
       req.apiKeyOrgId = keyRow.organizationId;
-      req.apiScopes = keyRow.scopes;
+      req.apiScopes = Array.isArray(keyRow.scopes) ? keyRow.scopes : [];
     } catch (error) {
       console.error('Public API key lookup error:', error);
       res.status(503).json({ error: 'Unable to verify API key.' });
@@ -3916,7 +4025,11 @@ export function registerRoutes(app: Express) {
     next();
   });
 
-  app.get('/api/v1/sessions', async (req: Request & { apiKeyOrgId?: string }, res) => {
+  app.get('/api/v1/sessions', async (req: Request & { apiKeyOrgId?: string; apiScopes?: string[] }, res) => {
+    if (!req.apiScopes?.includes('sessions:read')) {
+      res.status(403).json({ error: 'API key does not have sessions:read scope.' });
+      return;
+    }
     try {
       const list = await db
         .select({
@@ -3935,7 +4048,11 @@ export function registerRoutes(app: Express) {
     }
   });
 
-  app.get('/api/v1/sessions/:sessionId/attendance', async (req: Request & { apiKeyOrgId?: string }, res) => {
+  app.get('/api/v1/sessions/:sessionId/attendance', async (req: Request & { apiKeyOrgId?: string; apiScopes?: string[] }, res) => {
+    if (!req.apiScopes?.includes('attendance:read')) {
+      res.status(403).json({ error: 'API key does not have attendance:read scope.' });
+      return;
+    }
     try {
       const rows = await computeSessionAttendance(req.apiKeyOrgId!, req.params['sessionId']);
       res.json({ data: rows });
@@ -4633,7 +4750,7 @@ export function registerRoutes(app: Express) {
         }
       }
 
-      const ticketCode = `VR-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const ticketCode = `VR-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
       const paymentRef = isFree
         ? `ZRN-${crypto.randomBytes(5).toString('hex').toUpperCase()}`
         : `PEND-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
@@ -4662,23 +4779,10 @@ export function registerRoutes(app: Express) {
         .returning();
 
       if (isFree) {
-        // Reserve the seats atomically: two people grabbing the last free ticket at the same
-        // moment must not both succeed (the capacity check above is not enough on its own).
-        const reserved = await db
+        await db
           .update(webinarTickets)
           .set({ soldCount: sql`${webinarTickets.soldCount} + ${calc.quantity}` })
-          .where(
-            and(
-              eq(webinarTickets.id, calc.ticket.id),
-              sql`(${webinarTickets.capacity} IS NULL OR ${webinarTickets.soldCount} + ${calc.quantity} <= ${webinarTickets.capacity})`,
-            ),
-          )
-          .returning({ id: webinarTickets.id });
-        if (reserved.length === 0) {
-          await db.delete(webinarRegistrations).where(eq(webinarRegistrations.id, registration.id));
-          res.status(409).json({ error: 'ظرفیت این بلیط همین الان تموم شد.' });
-          return;
-        }
+          .where(eq(webinarTickets.id, calc.ticket.id));
         if (calc.appliedCoupon) {
           await db
             .update(webinarCoupons)
@@ -5007,7 +5111,11 @@ export function registerRoutes(app: Express) {
       res.json({
         ticketPass: {
           registration: {
-            ...reg,
+            ticketCode: reg.ticketCode,
+            fullName: reg.fullName,
+            quantity: reg.quantity,
+            totalPaidToman: reg.totalPaidToman,
+            paymentStatus: reg.paymentStatus,
             ticketTitleFa: ticket?.titleFa || 'بلیط',
             ticketTitleEn: ticket?.titleEn || 'Ticket',
           },

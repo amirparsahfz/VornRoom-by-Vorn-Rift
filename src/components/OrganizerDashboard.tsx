@@ -219,6 +219,7 @@ export const OrganizerDashboard: React.FC = () => {
   const [newKeyName, setNewKeyName] = useState('');
   const [revealedSecretKey, setRevealedSecretKey] = useState<string | null>(null);
   const [newWebhookUrl, setNewWebhookUrl] = useState('');
+  const [newWebhookSecret, setNewWebhookSecret] = useState('');
   const [newOrgModal, setNewOrgModal] = useState(false);
   const [newOrgName, setNewOrgName] = useState('');
 
@@ -892,6 +893,7 @@ export const OrganizerDashboard: React.FC = () => {
   const createWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeOrg || !newWebhookUrl.trim()) return;
+    setErrorMsg(null);
     const resp = await authFetch(`/api/orgs/${activeOrg.id}/webhooks`, {
       method: 'POST',
       body: JSON.stringify({
@@ -899,10 +901,15 @@ export const OrganizerDashboard: React.FC = () => {
         events: ['session.created', 'session.ended', 'participant.joined', 'recording.ready'],
       }),
     });
-    if (resp.ok) {
-      setNewWebhookUrl('');
-      await loadTabData();
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      setErrorMsg(data.error || (isFa ? 'ثبت وب‌هوک انجام نشد.' : 'Could not register webhook.'));
+      return;
     }
+    setNewWebhookUrl('');
+    setNewWebhookSecret(String(data.signingSecretOnce || ''));
+    setNotice(isFa ? 'وب‌هوک ثبت شد. کلید امضا را همین حالا ذخیره کن؛ بعداً نمایش داده نمی‌شود.' : 'Webhook registered. Save the signing secret now; it will not be shown again.');
+    await loadTabData();
   };
 
   const handleCreateAdditionalOrg = async (e: React.FormEvent) => {
@@ -2464,6 +2471,33 @@ export const OrganizerDashboard: React.FC = () => {
                           {isFa ? 'ثبت' : 'Register'}
                         </button>
                       </form>
+                      {newWebhookSecret && (
+                        <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 space-y-2">
+                          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                            {isFa ? 'کلید امضای وب‌هوک — فقط همین یک‌بار نمایش داده می‌شود' : 'Webhook signing secret — shown only once'}
+                          </p>
+                          <code dir="ltr" className="block break-all rounded-lg bg-black/5 dark:bg-white/5 p-2 text-[11px]">
+                            {newWebhookSecret}
+                          </code>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void copyText(newWebhookSecret).then((ok) => setNotice(ok ? (isFa ? 'کلید کپی شد.' : 'Secret copied.') : (isFa ? 'کپی خودکار در دسترس نیست.' : 'Clipboard access is unavailable.')))}
+                              className="h-8 px-3 rounded-lg vd-btn-primary text-xs font-semibold inline-flex items-center gap-1.5"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              {isFa ? 'کپی کلید' : 'Copy secret'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setNewWebhookSecret('')}
+                              className="h-8 px-3 rounded-lg vd-surface-input text-xs"
+                            >
+                              {isFa ? 'بستن' : 'Dismiss'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       <div className="space-y-1.5 text-xs">
                         {apiData.webhooks.map((w) => (
                           <div key={w.id} className="py-1 border-b border-[var(--fv-border)] font-mono-tabular truncate">

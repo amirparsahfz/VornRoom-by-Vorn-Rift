@@ -1,14 +1,11 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
-import dotenv from 'dotenv';
-import { eq } from 'drizzle-orm';
-import { db } from '../db/index.ts';
+import { and, eq, ne, or } from 'drizzle-orm';
+import { db, isPostgresConfigured } from '../db/index.ts';
 import { platformSettings, users } from '../db/schema.ts';
 import { ALL_PLATFORM_PERMISSIONS, PLATFORM_ROLES } from '../shared/capabilities.ts';
-import { isBootstrapNeeded } from './authRoutes.ts';
 import { evaluatePasswordStrength, hashPassword, recordAuditEvent, recordSecurityEvent } from './security.ts';
 import { ensureBaselinePlans, ensurePlatformSettings } from './seed.ts';
-
-dotenv.config();
 
 function parseArg(flag: string): string {
   const idx = process.argv.indexOf(flag);
@@ -18,21 +15,61 @@ function parseArg(flag: string): string {
 }
 
 async function main() {
-  await ensureBaselinePlans();
-  const settings = await ensurePlatformSettings();
-  const needed = await isBootstrapNeeded();
-  if (!needed) {
-    console.error('Bootstrap aborted: A Super Admin already exists and bootstrap is locked.');
+  const username = (parseArg('--username') || process.env['SUPER_ADMIN_USERNAME'] || '').trim().toLowerCase();
+  const password = parseArg('--password') || process.env['SUPER_ADMIN_PASSWORD'] || '';
+  const displayName = (parseArg('--name') || process.env['SUPER_ADMIN_DISPLAY_NAME'] || 'مدیر ارشد پلتفرم').trim();
+  const email = (parseArg('--email') || process.env['SUPER_ADMIN_EMAIL'] || '').trim().toLowerCase();
+
+  // Make bootstrap safe as a Railway pre-deploy step on every future deploy.
+  // Empty credentials intentionally leave the one-time web setup flow available.
+  if (!username && !password) {
+    console.log('Super Admin bootstrap skipped: set SUPER_ADMIN_USERNAME and SUPER_ADMIN_PASSWORD to create it automatically.');
+    process.exit(0);
+  }
+  if (!username || !password) {
+    console.error('Both SUPER_ADMIN_USERNAME and SUPER_ADMIN_PASSWORD must be set.');
+    process.exit(1);
+  }
+  if (!isPostgresConfigured) {
+    console.error('Super Admin bootstrap requires a real PostgreSQL connection. Set DATABASE_URL first.');
     process.exit(1);
   }
 
-  const username = (parseArg('--username') || process.env['SUPER_ADMIN_USERNAME'] || '').trim().toLowerCase();
-  const password = parseArg('--password') || process.env['SUPER_ADMIN_PASSWORD'] || '';
-  const displayName = (parseArg('--name') || 'مدیر ارشد پلتفرم').trim();
-  const email = (parseArg('--email') || '').trim().toLowerCase();
+  await ensureBaselinePlans();
+  const settings = await ensurePlatformSettings();
+  if (settings.bootstrapCompleted) {
+    console.log('Super Admin bootstrap skipped: initial setup is already complete.');
+    process.exit(0);
+  }
 
-  if (!username || username.length < 3 || !/^[a-z0-9][a-z0-9._-]*[a-z0-9]$/.test(username)) {
-    console.error('Usage: npx tsx src/server/bootstrap-admin.ts --username <min-3-alnum> --password <strong-password>');
+  const [existingSuperAdmin] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        or(eq(users.isSuperAdmin, true), eq(users.platformRole, PLATFORM_ROLES.SUPER_ADMIN)),
+        ne(users.status, 'deleted'),
+      ),
+    )
+    .limit(1);
+  if (existingSuperAdmin) {
+    await db
+      .update(platformSettings)
+      .set({ bootstrapCompleted: true, updatedAt: new Date() })
+      .where(eq(platformSettings.id, 1));
+    console.log('Super Admin bootstrap skipped: an existing Superadmin was found and bootstrap has been locked.');
+    process.exit(0);
+  }
+
+  const reservedUsernames = new Set(['admin', 'root', 'system', 'guest', 'support', 'api', 'null', 'undefined']);
+  if (
+    username.length < 3 ||
+    username.length > 40 ||
+    !/^[a-z0-9][a-z0-9._-]*[a-z0-9]$/.test(username) ||
+    /[._-]{2}/.test(username) ||
+    reservedUsernames.has(username)
+  ) {
+    console.error('Username must be 3–40 lowercase letters/numbers with optional single dots, dashes or underscores; reserved names are not allowed.');
     process.exit(1);
   }
 

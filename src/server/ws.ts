@@ -132,29 +132,7 @@ export function attachWebSocketGateway(server: HttpServer) {
     },
   });
 
-  // Heartbeat: proxies (Railway included) silently drop idle sockets, and half-dead connections
-  // would otherwise keep a participant "online" forever. Ping every 25 s, drop who never answers.
-  const alive = new WeakMap<WebSocket, boolean>();
-  const heartbeat = setInterval(() => {
-    for (const client of wss.clients) {
-      if (alive.get(client) === false) {
-        client.terminate();
-        continue;
-      }
-      alive.set(client, false);
-      try {
-        client.ping();
-      } catch {
-        /* socket closing */
-      }
-    }
-  }, 25_000);
-  heartbeat.unref();
-  wss.on('close', () => clearInterval(heartbeat));
-
   wss.on('connection', async (ws, req) => {
-    alive.set(ws, true);
-    ws.on('pong', () => alive.set(ws, true));
     try {
       const url = new URL(req.url || '/ws', 'http://localhost');
       const rawToken = url.searchParams.get('token') || '';
@@ -177,7 +155,7 @@ export function attachWebSocketGateway(server: HttpServer) {
         .select()
         .from(organizations)
         .where(eq(organizations.id, tokenPayload.organizationId));
-      if (!orgRow || orgRow.emergencyDisabled) {
+      if (!orgRow || orgRow.status !== 'active' || orgRow.emergencyDisabled) {
         ws.close(4003, 'Organization disabled');
         return;
       }
@@ -237,10 +215,6 @@ export function attachWebSocketGateway(server: HttpServer) {
         }
       }
 
-      // Tell everyone else a fresh socket (new tab, reconnect, new device) just arrived: any
-      // WebRTC connection they hold to this key belongs to the old page and must be rebuilt.
-      broadcastToRoom(tokenPayload.sessionId, 'peer:joined', { participantKey: tokenPayload.participantKey }, tokenPayload.participantKey);
-
       broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
         participantKey: tokenPayload.participantKey,
         mediaStates: getOnlineMediaStates(tokenPayload.sessionId),
@@ -265,12 +239,40 @@ export function attachWebSocketGateway(server: HttpServer) {
           if (msg.event === 'webrtc:signal') {
             const targetKey = String(payload['targetKey'] || '');
             const peersMap = roomClients.get(tokenPayload.sessionId);
-            if (targetKey && targetKey !== tokenPayload.participantKey && peersMap?.has(targetKey)) {
-              sendToParticipant(tokenPayload.sessionId, targetKey, 'webrtc:signal', {
-                fromKey: tokenPayload.participantKey,
-                signal: payload['signal'],
-              });
+            const targetClient = peersMap?.get(targetKey);
+            if (!targetKey || targetKey === tokenPayload.participantKey || !targetClient) return;
+
+            // A room token alone must not let a participant connect to users
+            // assigned to a different breakout room. Resolve the latest DB
+            // assignments so moving a participant takes effect immediately.
+            const [senderRow, targetRow] = await Promise.all([
+              db
+                .select({ breakoutRoomId: sessionParticipants.breakoutRoomId, status: sessionParticipants.status })
+                .from(sessionParticipants)
+                .where(eq(sessionParticipants.id, tokenPayload.participantId))
+                .limit(1),
+              db
+                .select({ breakoutRoomId: sessionParticipants.breakoutRoomId, status: sessionParticipants.status })
+                .from(sessionParticipants)
+                .where(eq(sessionParticipants.id, targetClient.token.participantId))
+                .limit(1),
+            ]);
+            const sender = senderRow[0];
+            const target = targetRow[0];
+            if (
+              !sender ||
+              !target ||
+              sender.status !== 'joined' ||
+              target.status !== 'joined' ||
+              (sender.breakoutRoomId ?? null) !== (target.breakoutRoomId ?? null)
+            ) {
+              return;
             }
+
+            sendToParticipant(tokenPayload.sessionId, targetKey, 'webrtc:signal', {
+              fromKey: tokenPayload.participantKey,
+              signal: payload['signal'],
+            });
             return;
           }
 

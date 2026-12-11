@@ -9,34 +9,45 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
-function resolveSslOption(connectionString?: string): boolean | { rejectUnauthorized: boolean } | undefined {
+function resolveSslOption(
+  connectionString?: string,
+  hostOverride?: string,
+): boolean | { rejectUnauthorized: boolean } | undefined {
   const explicit = process.env['DATABASE_SSL']?.toLowerCase();
-  if (explicit === 'true' || explicit === 'require') {
-    return { rejectUnauthorized: false };
-  }
-  if (explicit === 'false') {
+  if (['false', 'disable', 'off'].includes(explicit || '')) {
     return false;
   }
-  if (!connectionString) return undefined;
-  try {
-    const parsed = new URL(connectionString);
-    const host = parsed.hostname.toLowerCase();
-    const isInternal =
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.endsWith('.railway.internal') ||
-      host.endsWith('.internal');
-    if (isInternal) return false;
-    return { rejectUnauthorized: false };
-  } catch {
-    return undefined;
+  // `true`/`require` use the system CA store. Only opt out of certificate
+  // validation when the operator explicitly sets DATABASE_SSL=allow.
+  if (['true', 'require', 'verify-ca', 'verify-full'].includes(explicit || '')) {
+    return { rejectUnauthorized: true };
   }
+  if (['allow', 'no-verify', 'insecure'].includes(explicit || '')) {
+    return { rejectUnauthorized: false };
+  }
+  let host = hostOverride?.toLowerCase();
+  if (!host && connectionString) {
+    try {
+      host = new URL(connectionString).hostname.toLowerCase();
+    } catch {
+      return undefined;
+    }
+  }
+  if (!host) return undefined;
+  const isInternal =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.railway.internal') ||
+    host.endsWith('.internal');
+  if (isInternal) return false;
+  return { rejectUnauthorized: true };
 }
 
 export const createPool = () => {
   if (!global._postgresPool) {
     const connectionString = process.env['DATABASE_URL']?.trim();
-    const ssl = resolveSslOption(connectionString);
+    const sqlHost = process.env['SQL_HOST']?.trim();
+    const ssl = resolveSslOption(connectionString, sqlHost);
 
     global._postgresPool = connectionString
       ? new Pool({
@@ -44,16 +55,20 @@ export const createPool = () => {
           ssl,
           max: 15,
           connectionTimeoutMillis: 15000,
+          idleTimeoutMillis: 30000,
+          keepAlive: true,
         })
       : new Pool({
           host: process.env['SQL_HOST'],
           port: Number(process.env['SQL_PORT']) || 5432,
-          ssl: resolveSslOption(`postgres://${process.env['SQL_HOST'] || 'localhost'}`),
-          user: process.env['SQL_USER'],
-          password: process.env['SQL_PASSWORD'],
+          user: process.env['SQL_USER'] || process.env['SQL_ADMIN_USER'],
+          password: process.env['SQL_PASSWORD'] || process.env['SQL_ADMIN_PASSWORD'],
           database: process.env['SQL_DB_NAME'],
+          ssl,
           max: 10,
           connectionTimeoutMillis: 15000,
+          idleTimeoutMillis: 30000,
+          keepAlive: true,
         });
 
     global._postgresPool.on('error', (err) => {
@@ -690,35 +705,19 @@ function createInMemoryDatabase() {
 }
 
 const hasDbConfig = Boolean(process.env['DATABASE_URL']?.trim() || process.env['SQL_HOST']?.trim());
-
-// The in-memory mock exists only for local previews. In production it would silently
-// "work" while losing every account, class and payment on the next restart, so refuse to boot.
-if (!hasDbConfig && process.env['NODE_ENV'] === 'production') {
-  throw new Error(
-    'DATABASE_URL is not set. Add the Railway Postgres reference variable (${{Postgres.DATABASE_URL}}) to this service.',
-  );
-}
+const isProduction = process.env['NODE_ENV'] === 'production';
 
 let db: NodePgDatabase<typeof schema>;
 let dbPool: Pool;
 
 if (hasDbConfig) {
-  try {
-    const pool = createPool();
-    db = drizzle(pool, { schema });
-    dbPool = pool;
-  } catch (err) {
-    if (process.env['NODE_ENV'] === 'production') throw err;
-    console.warn('[AI Studio] Database connection failed — using in-memory mock:', err);
-    db = createInMemoryDatabase();
-    dbPool = {
-      query: async () => ({ rows: [{ '?column?': 1 }] }),
-      connect: async () => ({ query: async () => ({ rows: [] }), release: () => {} }),
-      on: () => {},
-    } as unknown as Pool;
-  }
+  const pool = createPool();
+  db = drizzle(pool, { schema });
+  dbPool = pool;
+} else if (isProduction) {
+  throw new Error('DATABASE_URL (or SQL_HOST/SQL_DB_NAME/SQL_USER/SQL_PASSWORD) is required in production.');
 } else {
-  console.warn('[AI Studio] DATABASE_URL/SQL_HOST not configured — using in-memory database mock');
+  console.warn('[VornRoom] DATABASE_URL/SQL_HOST not configured — using the development-only in-memory mock.');
   db = createInMemoryDatabase();
   dbPool = {
     query: async () => ({ rows: [{ '?column?': 1 }] }),
@@ -727,5 +726,21 @@ if (hasDbConfig) {
   } as unknown as Pool;
 }
 
+/** Fail fast instead of serving a production app backed by an unreachable database. */
+export async function assertDatabaseReady(): Promise<void> {
+  if (!hasDbConfig) {
+    if (isProduction) throw new Error('PostgreSQL is not configured. Set DATABASE_URL in Railway.');
+    return;
+  }
+
+  try {
+    await dbPool.query('SELECT 1');
+  } catch (error) {
+    console.error('[VornRoom] PostgreSQL connection check failed:', error);
+    throw new Error('PostgreSQL is unavailable. Check DATABASE_URL, credentials, networking, and DATABASE_SSL.');
+  }
+}
+
+export const isPostgresConfigured = hasDbConfig;
 export { db, dbPool };
 
