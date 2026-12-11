@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { Express, Request } from 'express';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   organizationMemberships,
@@ -185,10 +185,17 @@ function serializeClientUser(row: typeof users.$inferSelect) {
 export async function isBootstrapNeeded(): Promise<boolean> {
   const settings = await ensurePlatformSettings();
   if (settings.bootstrapCompleted) return false;
-  const allUsers = await db.select().from(users);
-  const hasSuperAdmin = allUsers.some(
-    (u) => (u.isSuperAdmin || u.platformRole === PLATFORM_ROLES.SUPER_ADMIN) && u.status !== 'deleted',
-  );
+  const superAdmins = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        or(eq(users.isSuperAdmin, true), eq(users.platformRole, PLATFORM_ROLES.SUPER_ADMIN)),
+        ne(users.status, 'deleted'),
+      ),
+    )
+    .limit(1);
+  const hasSuperAdmin = superAdmins.length > 0;
   if (hasSuperAdmin) {
     await db
       .update(platformSettings)
@@ -240,8 +247,8 @@ export function registerAuthRoutes(app: Express) {
       }
 
       const requiredSecret = process.env['BOOTSTRAP_SETUP_SECRET']?.trim();
-      if (process.env['NODE_ENV'] === 'production' && !requiredSecret) {
-        res.status(503).json({ error: 'Initial admin setup is disabled until BOOTSTRAP_SETUP_SECRET is configured.' });
+      if (process.env['NODE_ENV'] === 'production' && (!requiredSecret || requiredSecret.length < 32)) {
+        res.status(503).json({ error: 'Initial admin setup is disabled until a 32+ character BOOTSTRAP_SETUP_SECRET is configured.' });
         return;
       }
       if (requiredSecret) {

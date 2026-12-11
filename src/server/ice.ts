@@ -41,11 +41,11 @@ export function getIceServers(participantKey: string): IceServerConfig[] {
     { urls: stunUrls.length ? stunUrls : ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
   ];
 
-  const turnUrls = splitList(process.env['TURN_URLS']);
+  const turnUrls = splitList(process.env['TURN_URLS'] || process.env['TURN_SERVER_URLS']);
   if (turnUrls.length > 0) {
     const secret = process.env['TURN_SECRET']?.trim();
-    const staticUser = process.env['TURN_USERNAME']?.trim();
-    const staticCred = process.env['TURN_CREDENTIAL']?.trim();
+    const staticUser = (process.env['TURN_USERNAME'] || process.env['TURN_SERVER_USERNAME'])?.trim();
+    const staticCred = (process.env['TURN_CREDENTIAL'] || process.env['TURN_SERVER_CREDENTIAL'])?.trim();
     if (secret) {
       // coturn "use-auth-secret" REST credentials: valid for 12 hours, bound to the participant.
       const expiry = Math.floor(Date.now() / 1000) + 12 * 3600;

@@ -46,6 +46,7 @@ import { optionalAuth, requireAuth, requireNonGuest, type AuthRequest } from '..
 import { CAPABILITIES, ROOM_TOOL_REGISTRY, type SessionTemplate } from '../shared/capabilities.ts';
 import { registerAdminRoutes } from './adminRoutes.ts';
 import { registerAuthRoutes } from './authRoutes.ts';
+import { getIceServers } from './ice.ts';
 import { analyzeSessionWithGemini, transcribeAudioWithGemini } from './gemini.ts';
 import { createOrganizationWithDefaults, ensureBaselinePlans, ensurePlatformSettings, syncFirebaseUser } from './seed.ts';
 import {
@@ -143,25 +144,6 @@ function hasCap(capabilities: string[], required: string): boolean {
 function canGrantCapabilities(actorCapabilities: string[], requestedCapabilities: string[]): boolean {
   const actorSet = new Set(actorCapabilities);
   return requestedCapabilities.every((capability) => actorSet.has(capability));
-}
-
-function configuredIceServers() {
-  const servers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
-    { urls: 'stun:stun.l.google.com:19302' },
-  ];
-  const urls = (process.env['TURN_SERVER_URLS'] || '')
-    .split(',')
-    .map((url) => url.trim())
-    .filter(Boolean);
-  const username = process.env['TURN_SERVER_USERNAME']?.trim();
-  const credential = process.env['TURN_SERVER_CREDENTIAL'];
-
-  // TURN credentials are returned only to a participant with a valid room
-  // token. Use provider-issued, short-lived credentials where available.
-  if (urls.length > 0 && username && credential) {
-    servers.push({ urls, username, credential });
-  }
-  return servers;
 }
 
 type PlanCheckoutPrep =
@@ -1935,9 +1917,6 @@ export function registerRoutes(app: Express) {
         capabilities: participantRow.roomCapabilities,
       });
 
-      // The live client relies on this key to deterministically decide which
-      // peer creates the WebRTC offer. Returning the raw DB row here leaves
-      // participantKey undefined and prevents every peer connection starting.
       const participantWithKey = {
         ...participantRow,
         participantKey: participantRow.userId
@@ -1958,7 +1937,6 @@ export function registerRoutes(app: Express) {
       res.json({
         roomToken,
         participant: participantWithKey,
-        iceServers: configuredIceServers(),
         session: sessionRow,
         organization: {
           id: orgRow.id,
@@ -1970,6 +1948,12 @@ export function registerRoutes(app: Express) {
       console.error('Join room error:', error);
       res.status(500).json({ error: 'Failed to join session.' });
     }
+  });
+
+  // ICE (STUN/TURN) servers for WebRTC. TURN credentials are only given to authenticated room members.
+  app.get('/api/rooms/:sessionId/ice-servers', requireRoomToken, (req: RoomAuthedRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ iceServers: getIceServers(req.roomUser!.participantKey) });
   });
 
   // Live Room Full Snapshot
@@ -4779,10 +4763,23 @@ export function registerRoutes(app: Express) {
         .returning();
 
       if (isFree) {
-        await db
+        // Reserve the seats atomically: two people grabbing the last free ticket at the same
+        // moment must not both succeed (the capacity check above is not enough on its own).
+        const reserved = await db
           .update(webinarTickets)
           .set({ soldCount: sql`${webinarTickets.soldCount} + ${calc.quantity}` })
-          .where(eq(webinarTickets.id, calc.ticket.id));
+          .where(
+            and(
+              eq(webinarTickets.id, calc.ticket.id),
+              sql`(${webinarTickets.capacity} IS NULL OR ${webinarTickets.soldCount} + ${calc.quantity} <= ${webinarTickets.capacity})`,
+            ),
+          )
+          .returning({ id: webinarTickets.id });
+        if (reserved.length === 0) {
+          await db.delete(webinarRegistrations).where(eq(webinarRegistrations.id, registration.id));
+          res.status(409).json({ error: 'ظرفیت این بلیط همین الان تموم شد.' });
+          return;
+        }
         if (calc.appliedCoupon) {
           await db
             .update(webinarCoupons)

@@ -29,12 +29,17 @@ export async function ensureSuperAdminFromEnv(): Promise<void> {
   const password = process.env['SUPER_ADMIN_PASSWORD'] || '';
   if (!username && !password) return;
   if (!username || !password) {
-    console.error('[bootstrap] Set BOTH SUPER_ADMIN_USERNAME and SUPER_ADMIN_PASSWORD; skipping super admin setup.');
-    return;
+    throw new Error('Set both SUPER_ADMIN_USERNAME and SUPER_ADMIN_PASSWORD, or leave both empty.');
   }
-  if (username.length < 3 || username.length > 40 || !USERNAME_RE.test(username)) {
-    console.error('[bootstrap] SUPER_ADMIN_USERNAME must be 3-40 chars of a-z, 0-9, dot, dash or underscore.');
-    return;
+  const reservedUsernames = new Set(['admin', 'root', 'system', 'guest', 'support', 'api', 'null', 'undefined']);
+  if (
+    username.length < 3 ||
+    username.length > 40 ||
+    !USERNAME_RE.test(username) ||
+    /[._-]{2}/.test(username) ||
+    reservedUsernames.has(username)
+  ) {
+    throw new Error('SUPER_ADMIN_USERNAME must be 3-40 characters using a-z, 0-9, dot, dash or underscore; reserved names and repeated punctuation are not allowed.');
   }
 
   await ensureBaselinePlans();
@@ -46,8 +51,7 @@ export async function ensureSuperAdminFromEnv(): Promise<void> {
   if (existing) {
     const isSuper = existing.isSuperAdmin || existing.platformRole === PLATFORM_ROLES.SUPER_ADMIN;
     if (!isSuper) {
-      console.error(`[bootstrap] User "${username}" exists but is not a super admin; refusing to change it.`);
-      return;
+      throw new Error(`SUPER_ADMIN_USERNAME "${username}" is already used by a regular account. Choose another username.`);
     }
     if (!wantReset) {
       console.log(`[bootstrap] Super admin "${username}" already exists (set SUPER_ADMIN_RESET_PASSWORD=true to reset its password).`);
@@ -55,8 +59,7 @@ export async function ensureSuperAdminFromEnv(): Promise<void> {
     }
     const strength = evaluatePasswordStrength(password, Math.max(10, settings.registration.minPasswordLength), true);
     if (!strength.valid) {
-      console.error('[bootstrap] SUPER_ADMIN_PASSWORD must be at least 10 characters with letters and digits.');
-      return;
+      throw new Error('SUPER_ADMIN_PASSWORD must be at least 10 characters with letters and digits.');
     }
     await db
       .update(users)
@@ -91,8 +94,7 @@ export async function ensureSuperAdminFromEnv(): Promise<void> {
 
   const strength = evaluatePasswordStrength(password, Math.max(10, settings.registration.minPasswordLength), true);
   if (!strength.valid) {
-    console.error('[bootstrap] SUPER_ADMIN_PASSWORD must be at least 10 characters with letters and digits.');
-    return;
+    throw new Error('SUPER_ADMIN_PASSWORD must be at least 10 characters with letters and digits.');
   }
 
   const [created] = await db

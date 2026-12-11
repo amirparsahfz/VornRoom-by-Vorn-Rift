@@ -4,15 +4,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import compression from 'compression';
-import { assertDatabaseReady } from './src/db/index.ts';
 import { registerRoutes } from './src/server/routes.ts';
 import { attachWebSocketGateway } from './src/server/ws.ts';
 import { recordApiRequestMetric } from './src/server/security.ts';
+import { assertDatabaseReady } from './src/db/index.ts';
+import { ensureSuperAdminFromEnv } from './src/server/bootstrapFromEnv.ts';
 
 async function startServer() {
-  // Railway must never report a healthy production server while the app is
-  // silently using the local in-memory database or cannot reach PostgreSQL.
+  if (process.env['NODE_ENV'] === 'production') {
+    const roomSecret = process.env['ROOM_TOKEN_SECRET']?.trim() || '';
+    if (roomSecret.length < 32) {
+      throw new Error('ROOM_TOKEN_SECRET must contain at least 32 characters in production.');
+    }
+  }
+
+  // Validate PostgreSQL and create the configured first super admin before
+  // opening the HTTP port. A failed DB/bootstrap must never look like a healthy deploy.
   await assertDatabaseReady();
+  await ensureSuperAdminFromEnv();
 
   const app = express();
   app.disable('x-powered-by');
