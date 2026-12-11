@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VornRoom | کلاس آنلاین، وبینار و فروش بلیط آموزشی</title>
+    <meta
+      name="description"
+      content="پلتفرم کلاس آنلاین، وبینار و ثبت‌نام و فروش بلیط با تسویه تومانی، تخته سفید تعاملی و حضور و غیاب دقیق."
+    />
+    <meta property="og:title" content="VornRoom — کلاس آنلاین و وبینار" />
+    <meta
+      property="og:description"
+      content="کلاس آنلاین، وبینار و جلسه زنده با طراحی شیشه‌ای، ثبت‌نام تومانی و تخته سفید تعاملی."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#F6F1E7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#140B17" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/assets/images/vorn-favicon-64.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/vorn-touch-180.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&family=Pinyon+Script&family=Plus+Jakarta+Sans:wght@400..700&family=Vazirmatn:wght@400..700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&family=Pinyon+Script&family=Plus+Jakarta+Sans:wght@400..700&family=Vazirmatn:wght@400..700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <script>
+      (function () {
+        // Paint the right language, direction and theme on the very first frame, so a
+        // dark-mode or English visitor never sees a flash of the light Persian page.
+        try {
+          var d = document.documentElement;
+          var loc = localStorage.getItem('fv_locale') === 'en' ? 'en' : 'fa';
+          d.lang = loc;
+          d.dir = loc === 'fa' ? 'rtl' : 'ltr';
+          var th = localStorage.getItem('fv_theme');
+          var dark = th === 'dark' || ((th !== 'light') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) d.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+    <!--
+      Boot-time rendering profile. Deliberately tiny and dependency-free: it paints the
+      correct (cheap) profile on the first frame, before React or the font CSS arrive.
+      src/lib/performance.ts refines this decision afterwards. safe if it throws.
+    -->
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('fv_perf_mode') || 'auto';
+          var ua = navigator.userAgent || '';
+          var tv = /smart-?tv|smarttv|tizen|web0s|webos|netcast|bravia|hbbtv|viera|roku|appletv|googletv|aft[bmnst]|crkey|android tv/i.test(ua);
+          var cores = Number(navigator.hardwareConcurrency) || 0;
+          var mem = Number(navigator.deviceMemory) || 0;
+          var tier = 'balanced';
+          if (mode === 'high' || mode === 'balanced' || mode === 'low') {
+            tier = mode;
+          } else if (tv || (cores > 0 && cores <= 2) || (mem > 0 && mem <= 2)) {
+            tier = 'ultra';
+          } else if ((cores > 0 && cores <= 4) || (mem > 0 && mem <= 4)) {
+            tier = 'low';
+          } else if (cores >= 8 && (mem === 0 || mem >= 8)) {
+            tier = 'high';
+          }
+          document.documentElement.dataset.perf = tier;
+        } catch (e) {}
+        try {
+          var p = location.pathname;
+          if (p === '/' || p === '') {
+            var l = document.createElement('link');
+            l.rel = 'preload';
+            l.as = 'image';
+            l.type = 'image/webp';
+            l.setAttribute('fetchpriority', 'high');
+            l.setAttribute(
+              'imagesrcset',
+              '/assets/images/hero_persian_classroom-640.webp 640w, /assets/images/hero_persian_classroom-960.webp 960w, /assets/images/hero_persian_classroom-1376.webp 1376w'
+            );
+            l.setAttribute('imagesizes', '(min-width: 1248px) 1248px, 100vw');
+            document.head.appendChild(l);
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

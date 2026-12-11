@@ -1,0 +1,462 @@
+import type { Server as HttpServer } from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import { db } from '../db/index.ts';
+import {
+  attendanceSegments,
+  chatMessages,
+  organizations,
+  sessionParticipants,
+  sessions,
+  whiteboardOperations,
+} from '../db/schema.ts';
+import { verifyRoomToken, type RoomTokenPayload } from './security.ts';
+
+interface LiveClient {
+  ws: WebSocket;
+  token: RoomTokenPayload;
+  audioEnabled: boolean;
+  videoEnabled: boolean;
+  screenSharing: boolean;
+  lastMsgAt: number;
+}
+
+const roomClients = new Map<string, Map<string, LiveClient>>();
+
+export function broadcastToRoom(sessionId: string, event: string, payload: unknown, excludeKey?: string) {
+  const peers = roomClients.get(sessionId);
+  if (!peers) return;
+  const serialized = JSON.stringify({ event, payload });
+  for (const [key, client] of peers.entries()) {
+    if (excludeKey && key === excludeKey) continue;
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(serialized);
+    }
+  }
+}
+
+export function sendToParticipant(sessionId: string, participantKey: string, event: string, payload: unknown) {
+  const client = roomClients.get(sessionId)?.get(participantKey);
+  if (client && client.ws.readyState === WebSocket.OPEN) {
+    client.ws.send(JSON.stringify({ event, payload }));
+  }
+}
+
+export function disconnectParticipant(sessionId: string, participantKey: string, reason: string) {
+  const peers = roomClients.get(sessionId);
+  const client = peers?.get(participantKey);
+  if (!client) return;
+  if (client.ws.readyState === WebSocket.OPEN) {
+    client.ws.send(JSON.stringify({ event: 'room:kicked', payload: { reason } }));
+    client.ws.close(4003, reason);
+  }
+  peers?.delete(participantKey);
+}
+
+export function closeAllRoomSockets(sessionId: string) {
+  const peers = roomClients.get(sessionId);
+  if (!peers) return;
+  for (const client of peers.values()) {
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(JSON.stringify({ event: 'room:closed', payload: { sessionId } }));
+      client.ws.close(4000, 'Session ended');
+    }
+  }
+  roomClients.delete(sessionId);
+}
+
+export function getOnlineMediaStates(sessionId: string) {
+  const peers = roomClients.get(sessionId);
+  const map: Record<string, { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }> = {};
+  if (!peers) return map;
+  for (const [key, client] of peers.entries()) {
+    map[key] = {
+      isOnline: client.ws.readyState === WebSocket.OPEN,
+      audioEnabled: client.audioEnabled,
+      videoEnabled: client.videoEnabled,
+      screenSharing: client.screenSharing,
+    };
+  }
+  return map;
+}
+
+export function getOnlineRoomStats(): {
+  activeRooms: number;
+  totalConnections: number;
+  bySession: Record<string, number>;
+} {
+  const bySession: Record<string, number> = {};
+  let totalConnections = 0;
+  for (const [sessionId, peers] of roomClients.entries()) {
+    let openCount = 0;
+    for (const client of peers.values()) {
+      if (client.ws.readyState === WebSocket.OPEN) {
+        openCount += 1;
+      }
+    }
+    if (openCount > 0) {
+      bySession[sessionId] = openCount;
+      totalConnections += openCount;
+    }
+  }
+  return {
+    activeRooms: Object.keys(bySession).length,
+    totalConnections,
+    bySession,
+  };
+}
+
+export function attachWebSocketGateway(server: HttpServer) {
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: 256 * 1024,
+    verifyClient: (info, done) => {
+      const origin = info.origin;
+      if (!origin) {
+        done(true);
+        return;
+      }
+      try {
+        const originHost = new URL(origin).host.toLowerCase();
+        const reqHost = String(info.req.headers.host || '').toLowerCase();
+        const appUrl = process.env['APP_URL'] ? new URL(process.env['APP_URL']).host.toLowerCase() : '';
+        if (originHost === reqHost || (appUrl && originHost === appUrl) || originHost.startsWith('localhost:')) {
+          done(true);
+          return;
+        }
+      } catch {
+        // reject malformed origins
+      }
+      done(false, 403, 'Invalid WebSocket origin');
+    },
+  });
+
+  wss.on('connection', async (ws, req) => {
+    try {
+      const url = new URL(req.url || '/ws', 'http://localhost');
+      const rawToken = url.searchParams.get('token') || '';
+      const tokenPayload = verifyRoomToken(rawToken);
+      if (!tokenPayload) {
+        ws.close(4001, 'Invalid or expired room token');
+        return;
+      }
+
+      const [sessionRow] = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, tokenPayload.sessionId));
+      if (!sessionRow || sessionRow.status !== 'active') {
+        ws.close(4002, 'Session is closed');
+        return;
+      }
+
+      const [orgRow] = await db
+        .select()
+        .from(organizations)
+        .where(eq(organizations.id, tokenPayload.organizationId));
+      if (!orgRow || orgRow.emergencyDisabled) {
+        ws.close(4003, 'Organization disabled');
+        return;
+      }
+
+      const [participantRow] = await db
+        .select()
+        .from(sessionParticipants)
+        .where(eq(sessionParticipants.id, tokenPayload.participantId));
+      if (!participantRow || participantRow.status === 'removed' || participantRow.status === 'banned') {
+        ws.close(4003, 'Access revoked');
+        return;
+      }
+
+      if (!roomClients.has(tokenPayload.sessionId)) {
+        roomClients.set(tokenPayload.sessionId, new Map());
+      }
+      const peers = roomClients.get(tokenPayload.sessionId)!;
+
+      // Replace duplicate socket for same participantKey cleanly
+      const prevClient = peers.get(tokenPayload.participantKey);
+      if (prevClient && prevClient.ws !== ws && prevClient.ws.readyState === WebSocket.OPEN) {
+        prevClient.ws.close(4009, 'Replaced by newer tab');
+      }
+
+      const client: LiveClient = {
+        ws,
+        token: tokenPayload,
+        audioEnabled: false,
+        videoEnabled: false,
+        screenSharing: false,
+        lastMsgAt: 0,
+      };
+      peers.set(tokenPayload.participantKey, client);
+
+      // Ensure open attendance segment exists without duplicating active open segment
+      if (participantRow.status === 'joined') {
+        const openSegs = await db
+          .select()
+          .from(attendanceSegments)
+          .where(
+            and(
+              eq(attendanceSegments.sessionId, tokenPayload.sessionId),
+              eq(attendanceSegments.participantKey, tokenPayload.participantKey),
+              isNull(attendanceSegments.leftAt),
+            ),
+          );
+        if (openSegs.length === 0) {
+          await db.insert(attendanceSegments).values({
+            organizationId: tokenPayload.organizationId,
+            sessionId: tokenPayload.sessionId,
+            participantKey: tokenPayload.participantKey,
+            displayName: participantRow.displayName,
+            role: participantRow.role,
+            isGuest: participantRow.role === 'guest',
+            breakoutRoomId: participantRow.breakoutRoomId,
+          });
+        }
+      }
+
+      broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
+        participantKey: tokenPayload.participantKey,
+        mediaStates: getOnlineMediaStates(tokenPayload.sessionId),
+      });
+
+      ws.on('message', async (raw) => {
+        try {
+          const msg = JSON.parse(raw.toString()) as { event: string; payload?: Record<string, unknown> };
+          const payload = msg.payload ?? {};
+
+          if (msg.event === 'media:state') {
+            client.audioEnabled = Boolean(payload['audioEnabled']);
+            client.videoEnabled = Boolean(payload['videoEnabled']);
+            client.screenSharing = Boolean(payload['screenSharing']);
+            broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
+              participantKey: tokenPayload.participantKey,
+              mediaStates: getOnlineMediaStates(tokenPayload.sessionId),
+            });
+            return;
+          }
+
+          if (msg.event === 'webrtc:signal') {
+            const targetKey = String(payload['targetKey'] || '');
+            const peersMap = roomClients.get(tokenPayload.sessionId);
+            if (targetKey && targetKey !== tokenPayload.participantKey && peersMap?.has(targetKey)) {
+              sendToParticipant(tokenPayload.sessionId, targetKey, 'webrtc:signal', {
+                fromKey: tokenPayload.participantKey,
+                signal: payload['signal'],
+              });
+            }
+            return;
+          }
+
+          if (msg.event === 'reaction:send') {
+            const emoji = String(payload['emoji'] || '').slice(0, 8);
+            if (!emoji) return;
+            broadcastToRoom(tokenPayload.sessionId, 'reaction:received', {
+              id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              senderKey: tokenPayload.participantKey,
+              senderName: tokenPayload.displayName,
+              emoji,
+            });
+            return;
+          }
+
+          if (msg.event === 'hand:toggle') {
+            const raised = Boolean(payload['raised']);
+            await db
+              .update(sessionParticipants)
+              .set({
+                handRaised: raised,
+                handRaisedAt: raised ? new Date() : null,
+              })
+              .where(eq(sessionParticipants.id, tokenPayload.participantId));
+            broadcastToRoom(tokenPayload.sessionId, 'participants:changed', {});
+            return;
+          }
+
+          if (msg.event === 'chat:send') {
+            const now = Date.now();
+            if (now - client.lastMsgAt < 400) return;
+            client.lastMsgAt = now;
+
+            const body = String(payload['body'] || '').trim().slice(0, 1200);
+            if (!body) return;
+            const recipientKey = payload['recipientKey'] ? String(payload['recipientKey']) : null;
+
+            const [curSession] = await db
+              .select()
+              .from(sessions)
+              .where(eq(sessions.id, tokenPayload.sessionId));
+            if (!curSession || curSession.status !== 'active') return;
+            if (recipientKey && !curSession.privateChatEnabled && tokenPayload.role !== 'host') {
+              return;
+            }
+
+            const [inserted] = await db
+              .insert(chatMessages)
+              .values({
+                organizationId: tokenPayload.organizationId,
+                sessionId: tokenPayload.sessionId,
+                senderKey: tokenPayload.participantKey,
+                senderName: tokenPayload.displayName,
+                senderRole: tokenPayload.role,
+                recipientKey,
+                body,
+              })
+              .returning();
+
+            if (recipientKey) {
+              sendToParticipant(tokenPayload.sessionId, recipientKey, 'chat:message', inserted);
+              sendToParticipant(tokenPayload.sessionId, tokenPayload.participantKey, 'chat:message', inserted);
+            } else {
+              broadcastToRoom(tokenPayload.sessionId, 'chat:message', inserted);
+            }
+            return;
+          }
+
+          if (msg.event === 'chat:delete') {
+            const messageId = String(payload['messageId'] || '');
+            if (!messageId) return;
+            const canMod =
+              tokenPayload.role === 'host' ||
+              tokenPayload.role === 'moderator' ||
+              tokenPayload.capabilities.includes('room.moderate_chat');
+            if (!canMod) return;
+            await db
+              .update(chatMessages)
+              .set({ deleted: true, body: '' })
+              .where(and(eq(chatMessages.id, messageId), eq(chatMessages.sessionId, tokenPayload.sessionId)));
+            broadcastToRoom(tokenPayload.sessionId, 'chat:deleted', { messageId });
+            return;
+          }
+
+          if (msg.event === 'wb:op') {
+            const [pRow] = await db
+              .select()
+              .from(sessionParticipants)
+              .where(eq(sessionParticipants.id, tokenPayload.participantId));
+            const canDraw =
+              tokenPayload.role === 'host' ||
+              tokenPayload.role === 'moderator' ||
+              pRow?.canDrawWhiteboard ||
+              tokenPayload.capabilities.includes('room.draw_whiteboard');
+            if (!canDraw) return;
+
+            const objectId = String(payload['objectId'] || '').slice(0, 120);
+            const rawOpType = String(payload['opType'] || 'add');
+            const opType = ['add', 'update', 'delete', 'clear'].includes(rawOpType) ? rawOpType : 'add';
+            const rawPage = Number(payload['pageIndex'] ?? 0);
+            const pageIndex = Number.isFinite(rawPage) ? Math.max(0, Math.min(9, Math.trunc(rawPage))) : 0;
+            if (!objectId) return;
+
+            const latest = await db
+              .select({ seq: whiteboardOperations.seq })
+              .from(whiteboardOperations)
+              .where(eq(whiteboardOperations.sessionId, tokenPayload.sessionId))
+              .orderBy(desc(whiteboardOperations.seq))
+              .limit(1);
+            const nextSeq = (latest[0]?.seq ?? 0) + 1;
+
+            const [opRow] = await db
+              .insert(whiteboardOperations)
+              .values({
+                organizationId: tokenPayload.organizationId,
+                sessionId: tokenPayload.sessionId,
+                pageIndex,
+                seq: nextSeq,
+                objectId,
+                opType,
+                authorKey: tokenPayload.participantKey,
+                payload: (payload['data'] as Record<string, unknown>) ?? {},
+              })
+              .returning();
+
+            broadcastToRoom(tokenPayload.sessionId, 'wb:op', opRow);
+            return;
+          }
+
+          if (msg.event === 'wb:draft' || msg.event === 'wb:laser') {
+            const [pRow] = await db
+              .select()
+              .from(sessionParticipants)
+              .where(eq(sessionParticipants.id, tokenPayload.participantId));
+            const canDraw =
+              tokenPayload.role === 'host' ||
+              tokenPayload.role === 'moderator' ||
+              pRow?.canDrawWhiteboard ||
+              tokenPayload.capabilities.includes('room.draw_whiteboard');
+            if (!canDraw) return;
+
+            if (msg.event === 'wb:laser') {
+              broadcastToRoom(
+                tokenPayload.sessionId,
+                'wb:laser',
+                {
+                  authorKey: tokenPayload.participantKey,
+                  displayName: tokenPayload.displayName,
+                  pageIndex: Number(payload['pageIndex'] ?? 0),
+                  x: Number(payload['x'] ?? 0),
+                  y: Number(payload['y'] ?? 0),
+                  active: Boolean(payload['active']),
+                },
+                tokenPayload.participantKey,
+              );
+            } else {
+              broadcastToRoom(
+                tokenPayload.sessionId,
+                'wb:draft',
+                {
+                  authorKey: tokenPayload.participantKey,
+                  pageIndex: Number(payload['pageIndex'] ?? 0),
+                  objectId: String(payload['objectId'] || ''),
+                  shape: (payload['shape'] as Record<string, unknown> | null) ?? null,
+                },
+                tokenPayload.participantKey,
+              );
+            }
+            return;
+          }
+
+          if (msg.event === 'wb:page') {
+            if (tokenPayload.role !== 'host' && tokenPayload.role !== 'moderator') return;
+            broadcastToRoom(
+              tokenPayload.sessionId,
+              'wb:page',
+              { pageIndex: Math.max(0, Math.min(9, Number(payload['pageIndex'] ?? 0))) },
+              tokenPayload.participantKey,
+            );
+          }
+        } catch (err) {
+          console.error('WS message processing error:', err);
+        }
+      });
+
+      ws.on('close', async () => {
+        const activePeers = roomClients.get(tokenPayload.sessionId);
+        if (activePeers?.get(tokenPayload.participantKey)?.ws === ws) {
+          activePeers.delete(tokenPayload.participantKey);
+          try {
+            await db
+              .update(attendanceSegments)
+              .set({ leftAt: new Date(), leaveReason: 'disconnect' })
+              .where(
+                and(
+                  eq(attendanceSegments.sessionId, tokenPayload.sessionId),
+                  eq(attendanceSegments.participantKey, tokenPayload.participantKey),
+                  isNull(attendanceSegments.leftAt),
+                ),
+              );
+          } catch (err) {
+            console.error('Failed to close attendance segment on WS disconnect:', err);
+          }
+          broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
+            participantKey: tokenPayload.participantKey,
+            mediaStates: getOnlineMediaStates(tokenPayload.sessionId),
+          });
+        }
+      });
+    } catch (err) {
+      console.error('WS connection error:', err);
+      ws.close(1011, 'Server error');
+    }
+  });
+}
