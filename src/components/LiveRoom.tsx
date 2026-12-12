@@ -70,6 +70,8 @@ import { VornLogoIcon } from './VornLogoIcon.tsx';
 import { Button, Card, ConfirmDialog, FormField, Modal, PasswordInput, Select, StatusBadge } from './ui/index.ts';
 import {
   ConnectionDiagnosticsPanel,
+  type RemoteAudioPlaybackTelemetry,
+  type RemoteVideoRenderTelemetry,
   type SignalingHealthSummary,
 } from './classroom/ConnectionDiagnosticsPanel.tsx';
 import {
@@ -224,7 +226,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const [selectedSpeakerId, setSelectedSpeakerId] = useState('');
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
-  const [netQuality, setNetQuality] = useState<{ downKbps: number; rttMs: number; lossPct: number } | null>(null);
+  const [netQuality, setNetQuality] = useState<{ downKbps: number | null; rttMs: number | null; lossPct: number | null } | null>(null);
   const [speakingKey, setSpeakingKey] = useState<string | null>(null);
   const [deviceWarning, setDeviceWarning] = useState('');
   const [audioOnly, setAudioOnly] = useState(false);
@@ -348,9 +350,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const [iceDiagnostics, setIceDiagnostics] = useState<IceServerDiagnostics | null>(null);
   const [signalingStatus, setSignalingStatus] = useState<SignalingHealthSummary | null>(null);
   const [webrtcDiagnostics, setWebrtcDiagnostics] = useState<WebRtcEngineDiagnostics | null>(null);
+  const [remoteAudioTelemetry, setRemoteAudioTelemetry] = useState<Record<string, RemoteAudioPlaybackTelemetry>>({});
+  const [remoteVideoTelemetry, setRemoteVideoTelemetry] = useState<Record<string, RemoteVideoRenderTelemetry>>({});
   const meKeyRef = useRef('');
   const [peerEpoch, setPeerEpoch] = useState(0);
   const stateRefreshTimerRef = useRef<number | null>(null);
+  const latestMediaStatesRef = useRef<
+    Record<string, { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }>
+  >({});
+  const inRoomMediaInitAttemptedRef = useRef(false);
   const targetVideoKbpsRef = useRef(videoBitrateCapForDevice());
   const healthyStatsRef = useRef(0);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
@@ -480,6 +488,36 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       updateRemoteAudioPlaybackState(participantKey, result.status === 'rejected');
     });
   }, [updateRemoteAudioPlaybackState]);
+
+  const handleAudioTelemetryUpdate = useCallback(
+    (participantKey: string, telemetry: RemoteAudioPlaybackTelemetry | null) => {
+      setRemoteAudioTelemetry((prev) => {
+        if (!telemetry) {
+          if (!prev[participantKey]) return prev;
+          const copy = { ...prev };
+          delete copy[participantKey];
+          return copy;
+        }
+        return { ...prev, [participantKey]: telemetry };
+      });
+    },
+    [],
+  );
+
+  const handleVideoTelemetryUpdate = useCallback(
+    (participantKey: string, telemetry: RemoteVideoRenderTelemetry | null) => {
+      setRemoteVideoTelemetry((prev) => {
+        if (!telemetry) {
+          if (!prev[participantKey]) return prev;
+          const copy = { ...prev };
+          delete copy[participantKey];
+          return copy;
+        }
+        return { ...prev, [participantKey]: telemetry };
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     latestMediaRef.current = { micEnabled, camEnabled, audioOnly, screenSharing };
@@ -767,7 +805,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       syncAuthoritativePresentation(data.session, false);
       setOrgMeta(data.organization);
       setMe(data.me);
-      setParticipants(data.participants || []);
+      const incomingParticipants = (data.participants || []) as RoomParticipant[];
+      const cachedStates = latestMediaStatesRef.current;
+      setParticipants(
+        incomingParticipants.map((p) => {
+          const cached = cachedStates[p.participantKey];
+          if (cached && !p.isOnline && cached.isOnline) {
+            return { ...p, ...cached };
+          }
+          return p;
+        }),
+      );
       setWbOps(data.whiteboardOps || []);
       setChatMsgs(data.chat || []);
       setQaList(data.qa || []);
@@ -942,12 +990,26 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                 string,
                 { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }
               >;
-              setParticipants((prev) =>
-                prev.map((p) => {
+              latestMediaStatesRef.current = states;
+              let sawUnknownOnlinePeer = false;
+              setParticipants((prev) => {
+                const knownKeys = new Set(prev.map((p) => p.participantKey));
+                for (const [k, st] of Object.entries(states)) {
+                  if (st?.isOnline && !knownKeys.has(k)) {
+                    sawUnknownOnlinePeer = true;
+                  }
+                }
+                return prev.map((p) => {
                   const s = states[p.participantKey];
                   return s ? { ...p, ...s } : { ...p, isOnline: false };
-                }),
-              );
+                });
+              });
+              if (sawUnknownOnlinePeer && stateRefreshTimerRef.current === null) {
+                stateRefreshTimerRef.current = window.setTimeout(() => {
+                  stateRefreshTimerRef.current = null;
+                  void loadRoomState();
+                }, 150);
+              }
               break;
             }
             case 'participants:changed':
@@ -1254,6 +1316,90 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     );
   }, [roomToken, waitingInLobby, me, iceServersReady, wsStatus, participants, getRtcEngine, peerEpoch]);
 
+  // Recover local media capture if user joined before pre-join getUserMedia finished
+  useEffect(() => {
+    if (!roomToken) {
+      inRoomMediaInitAttemptedRef.current = false;
+      return;
+    }
+    if (waitingInLobby || inRoomMediaInitAttemptedRef.current) return;
+
+    const existingAudio = localStreamRef.current?.getAudioTracks().some((t) => t.readyState === 'live') ?? false;
+    const existingVideo = localStreamRef.current?.getVideoTracks().some((t) => t.readyState === 'live') ?? false;
+    if (existingAudio || existingVideo) {
+      inRoomMediaInitAttemptedRef.current = true;
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      inRoomMediaInitAttemptedRef.current = true;
+      return;
+    }
+
+    inRoomMediaInitAttemptedRef.current = true;
+    let cancelled = false;
+    const wantsVideo = !latestMediaRef.current.audioOnly;
+
+    const bootstrapInRoomMedia = async () => {
+      let acquired: MediaStream | null = null;
+      let warningMsg = '';
+      try {
+        acquired = await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraintsForDevice(selectedMicId),
+          video: wantsVideo ? cameraConstraintsForDevice(selectedCamId) : false,
+        });
+      } catch (err: unknown) {
+        if (wantsVideo) {
+          try {
+            acquired = await navigator.mediaDevices.getUserMedia({
+              audio: audioConstraintsForDevice(selectedMicId),
+              video: false,
+            });
+            const camErr = classifyMediaError(err, 'video');
+            warningMsg = isFaRef.current ? camErr.userMessageFa : camErr.userMessageEn;
+          } catch (audioErr: unknown) {
+            const detail = classifyMediaError(audioErr, 'both');
+            if (!cancelled) setDeviceWarning(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
+            return;
+          }
+        } else {
+          const detail = classifyMediaError(err, 'audio');
+          if (!cancelled) setDeviceWarning(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
+          return;
+        }
+      }
+
+      if (cancelled || !acquired) {
+        acquired?.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+
+      const flags = latestMediaRef.current;
+      acquired.getAudioTracks().forEach((tr) => {
+        tr.enabled = flags.micEnabled;
+      });
+      acquired.getVideoTracks().forEach((tr) => {
+        tr.enabled = flags.camEnabled && !flags.audioOnly;
+      });
+
+      localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+      localStreamRef.current = acquired;
+      if (localVideoRef.current) localVideoRef.current.srcObject = acquired;
+      if (warningMsg) setDeviceWarning(warningMsg);
+
+      const engine = getRtcEngine();
+      engine.setStreams(acquired, screenStreamRef.current);
+      const aTrack = acquired.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+      const vTrack = acquired.getVideoTracks().find((t) => t.readyState === 'live') ?? null;
+      if (aTrack) await engine.syncOutgoingTrack('audio', aTrack, acquired);
+      if (vTrack && !flags.screenSharing) await engine.syncOutgoingTrack('video', vTrack, acquired);
+    };
+
+    void bootstrapInRoomMedia();
+    return () => {
+      cancelled = true;
+    };
+  }, [roomToken, waitingInLobby, selectedMicId, selectedCamId, getRtcEngine]);
+
   useEffect(() => {
     if (!roomToken) {
       iceServersReadyRef.current = false;
@@ -1319,10 +1465,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       setSpeakingKey(diag.speakingKey);
 
       let target = targetVideoKbpsRef.current;
-      if (diag.maxLossPct > 5 || diag.avgRttMs > 400) {
+      const loss = diag.maxLossPct ?? 0;
+      const rtt = diag.avgRttMs ?? 0;
+      if (loss > 5 || rtt > 400) {
         target = Math.max(150, Math.round(target * 0.75));
         healthyStatsRef.current = 0;
-      } else if (diag.maxLossPct < 1 && diag.avgRttMs > 0 && diag.avgRttMs < 180) {
+      } else if (loss < 1 && rtt > 0 && rtt < 180) {
         healthyStatsRef.current += 1;
         if (healthyStatsRef.current >= 3) {
           target = Math.min(cap, Math.round(target * 1.15 + 50));
@@ -2364,7 +2512,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             className="w-full h-full object-contain scale-x-[-1]"
           />
         ) : showRemoteCam ? (
-          <RemoteVideo stream={remoteStream} />
+          <RemoteVideo
+            participantKey={p.participantKey}
+            stream={remoteStream}
+            onVideoTelemetry={handleVideoTelemetryUpdate}
+          />
         ) : (
           <div className="flex flex-col items-center gap-1.5 text-[#F5EFE7]">
             <div
@@ -3369,6 +3521,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         onClose={() => setShowDiagnostics(false)}
         locale={locale}
         isHostOrMod={isHostOrMod}
+        myKey={me?.participantKey ?? ''}
+        myBreakoutRoomId={me?.breakoutRoomId ?? null}
         wsStatus={wsStatus}
         audioOnly={audioOnly}
         micEnabled={micEnabled}
@@ -3380,6 +3534,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               ? 'ended'
               : 'none'
         }
+        localAudioTrackEnabled={localStreamRef.current?.getAudioTracks()[0]?.enabled ?? null}
         localVideoTrackState={
           localStreamRef.current?.getVideoTracks()[0]?.readyState === 'live'
             ? 'live'
@@ -3387,12 +3542,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               ? 'ended'
               : 'none'
         }
+        localVideoTrackEnabled={localStreamRef.current?.getVideoTracks()[0]?.enabled ?? null}
         deviceWarning={deviceWarning}
         audioPlaybackBlocked={audioPlaybackBlocked}
         onResumeAudio={() => void resumeRemoteAudio()}
         iceDiagnostics={iceDiagnostics}
         signalingStatus={signalingStatus}
         webrtcDiagnostics={webrtcDiagnostics}
+        remoteAudioTelemetry={remoteAudioTelemetry}
+        remoteVideoTelemetry={remoteVideoTelemetry}
         participants={joinedParticipants}
         audioInputs={audioInputs}
         videoInputs={videoInputs}
@@ -3403,7 +3561,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         onSelectCamId={(id) => void switchVideoDeviceInRoom(id)}
         selectedSpeakerId={selectedSpeakerId}
         onSelectSpeakerId={(id) => setSelectedSpeakerId(id)}
-        onRefreshDiagnostics={() => void getRtcEngine().collectDiagnostics()}
+        onRefreshDiagnostics={() => getRtcEngine().collectDiagnostics()}
       />
 
       {/* Audio Autoplay Resume Prompt */}
@@ -3423,20 +3581,44 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           speakerId={selectedSpeakerId}
           onElement={registerRemoteAudioElement}
           onPlaybackStateChange={updateRemoteAudioPlaybackState}
+          onAudioTelemetry={handleAudioTelemetryUpdate}
         />
       ))}
     </div>
   );
 };
 
-const RemoteVideo: React.FC<{ stream: MediaStream }> = ({ stream }) => {
+const RemoteVideo: React.FC<{
+  participantKey: string;
+  stream: MediaStream;
+  onVideoTelemetry: (participantKey: string, telemetry: RemoteVideoRenderTelemetry | null) => void;
+}> = ({ participantKey, stream, onVideoTelemetry }) => {
   const ref = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.srcObject = stream;
+
+    const emitTelemetry = () => {
+      const quality =
+        typeof el.getVideoPlaybackQuality === 'function' ? el.getVideoPlaybackQuality() : null;
+      const totalFrames = quality ? quality.totalVideoFrames : null;
+      const width = el.videoWidth > 0 ? el.videoWidth : null;
+      const height = el.videoHeight > 0 ? el.videoHeight : null;
+      onVideoTelemetry(participantKey, {
+        elementAttached: true,
+        paused: el.paused,
+        videoWidth: width,
+        videoHeight: height,
+        totalVideoFrames: totalFrames,
+        framesRenderedVerified: Boolean((width && height) || (totalFrames !== null && totalFrames > 0)),
+        updatedAt: new Date().toISOString(),
+      });
+    };
+
     const ensurePlay = () => {
       void el.play().catch(() => {});
+      emitTelemetry();
     };
     ensurePlay();
 
@@ -3444,13 +3626,25 @@ const RemoteVideo: React.FC<{ stream: MediaStream }> = ({ stream }) => {
     for (const tr of videoTracks) {
       tr.addEventListener('unmute', ensurePlay);
     }
+    el.addEventListener('loadeddata', emitTelemetry);
+    el.addEventListener('playing', emitTelemetry);
+    el.addEventListener('resize', emitTelemetry);
+    stream.addEventListener('addtrack', ensurePlay);
+    const pollId = window.setInterval(emitTelemetry, 2000);
+
     return () => {
+      window.clearInterval(pollId);
       for (const tr of videoTracks) {
         tr.removeEventListener('unmute', ensurePlay);
       }
+      el.removeEventListener('loadeddata', emitTelemetry);
+      el.removeEventListener('playing', emitTelemetry);
+      el.removeEventListener('resize', emitTelemetry);
+      stream.removeEventListener('addtrack', ensurePlay);
       el.srcObject = null;
+      onVideoTelemetry(participantKey, null);
     };
-  }, [stream]);
+  }, [participantKey, stream, onVideoTelemetry]);
   return <video ref={ref} autoPlay playsInline muted className="w-full h-full object-contain bg-[#160F1B]" />;
 };
 
@@ -3460,7 +3654,8 @@ const RemoteAudio: React.FC<{
   speakerId?: string;
   onElement: (participantKey: string, element: HTMLAudioElement | null) => void;
   onPlaybackStateChange: (participantKey: string, blocked: boolean) => void;
-}> = ({ participantKey, stream, speakerId, onElement, onPlaybackStateChange }) => {
+  onAudioTelemetry: (participantKey: string, telemetry: RemoteAudioPlaybackTelemetry | null) => void;
+}> = ({ participantKey, stream, speakerId, onElement, onPlaybackStateChange, onAudioTelemetry }) => {
   const ref = useRef<HTMLAudioElement | null>(null);
   useEffect(() => {
     const el = ref.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
@@ -3470,35 +3665,74 @@ const RemoteAudio: React.FC<{
       void el.setSinkId(speakerId).catch(() => {});
     }
 
+    let isBlocked = false;
+    const emitTelemetry = () => {
+      const liveAudioCount = stream.getAudioTracks().filter((t) => t.readyState === 'live').length;
+      const active = Boolean(
+        liveAudioCount > 0 && !isBlocked && !el.paused && !el.muted && el.volume > 0,
+      );
+      onAudioTelemetry(participantKey, {
+        elementAttached: true,
+        paused: el.paused,
+        muted: el.muted,
+        volume: el.volume,
+        readyState: el.readyState,
+        autoplayBlocked: isBlocked,
+        playbackActive: active,
+        updatedAt: new Date().toISOString(),
+      });
+    };
+
     const audioTracks = stream.getAudioTracks();
     const tryPlay = () => {
       if (stream.getAudioTracks().filter((t) => t.readyState === 'live').length === 0) {
+        isBlocked = false;
         onPlaybackStateChange(participantKey, false);
+        emitTelemetry();
         return;
       }
       void el
         .play()
-        .then(() => onPlaybackStateChange(participantKey, false))
-        .catch(() => onPlaybackStateChange(participantKey, true));
+        .then(() => {
+          isBlocked = false;
+          onPlaybackStateChange(participantKey, false);
+          emitTelemetry();
+        })
+        .catch(() => {
+          isBlocked = true;
+          onPlaybackStateChange(participantKey, true);
+          emitTelemetry();
+        });
     };
 
     tryPlay();
     for (const tr of audioTracks) {
       tr.addEventListener('unmute', tryPlay);
     }
+    el.addEventListener('playing', emitTelemetry);
+    el.addEventListener('pause', emitTelemetry);
+    el.addEventListener('volumechange', emitTelemetry);
+    el.addEventListener('waiting', emitTelemetry);
+    stream.addEventListener('addtrack', tryPlay);
     document.addEventListener('pointerdown', tryPlay);
     document.addEventListener('keydown', tryPlay);
     return () => {
       for (const tr of audioTracks) {
         tr.removeEventListener('unmute', tryPlay);
       }
+      el.removeEventListener('playing', emitTelemetry);
+      el.removeEventListener('pause', emitTelemetry);
+      el.removeEventListener('volumechange', emitTelemetry);
+      el.removeEventListener('waiting', emitTelemetry);
+      stream.removeEventListener('addtrack', tryPlay);
       document.removeEventListener('pointerdown', tryPlay);
       document.removeEventListener('keydown', tryPlay);
       onPlaybackStateChange(participantKey, false);
+      onAudioTelemetry(participantKey, null);
       el.srcObject = null;
       onElement(participantKey, null);
     };
-  }, [participantKey, stream, speakerId, onElement, onPlaybackStateChange]);
+  }, [participantKey, stream, speakerId, onElement, onPlaybackStateChange, onAudioTelemetry]);
 
   return (
     <audio

@@ -32,38 +32,87 @@ export interface PeerTrackDiagnostics {
   enabled: boolean;
 }
 
+export interface PeerDescriptionDiagnostics {
+  present: boolean;
+  type: RTCSdpType | null;
+}
+
+export interface TransceiverEndpointDiagnostics {
+  available: boolean;
+  transceiverMid: string | null;
+  direction: RTCRtpTransceiverDirection | 'unavailable';
+  currentDirection: RTCRtpTransceiverDirection | 'stopped' | 'unavailable' | null;
+  hasTrack: boolean;
+  trackState: 'live' | 'ended' | 'none';
+  enabled: boolean | null;
+  muted: boolean | null;
+  active: boolean;
+}
+
+export type CandidateType = 'host' | 'srflx' | 'prflx' | 'relay' | 'unknown';
+
+export interface SelectedCandidatePairDiagnostics {
+  available: boolean;
+  id: string | null;
+  state: string | null;
+  nominated: boolean | null;
+  selected: boolean | null;
+  protocol: string | null;
+  localCandidateType: CandidateType | null;
+  remoteCandidateType: CandidateType | null;
+  localNetworkType: string | null;
+  usingTurnRelay: boolean | null;
+}
+
 export interface PeerRtpStatsSummary {
   collectedAt: string;
-  audioInPackets: number;
-  audioInPacketsLost: number;
-  audioInKbps: number;
-  audioLevel: number;
-  videoInPackets: number;
-  videoInPacketsLost: number;
-  videoInKbps: number;
-  videoFramesDecoded: number;
+  hasInboundAudioReport: boolean;
+  audioInPackets: number | null;
+  audioInPacketsLost: number | null;
+  audioInBytes: number | null;
+  audioInKbps: number | null;
+  audioLevel: number | null;
+  hasInboundVideoReport: boolean;
+  videoInPackets: number | null;
+  videoInPacketsLost: number | null;
+  videoInBytes: number | null;
+  videoInKbps: number | null;
+  videoFramesDecoded: number | null;
   videoResolution: string | null;
-  audioOutPackets: number;
-  audioOutKbps: number;
-  videoOutPackets: number;
-  videoOutKbps: number;
-  rttMs: number;
-  packetLossPct: number;
-  localCandidateType: 'host' | 'srflx' | 'prflx' | 'relay' | 'unknown';
-  remoteCandidateType: 'host' | 'srflx' | 'prflx' | 'relay' | 'unknown';
-  transportProtocol: string;
-  usingTurnRelay: boolean;
+  hasOutboundAudioReport: boolean;
+  audioOutPackets: number | null;
+  audioOutBytes: number | null;
+  audioOutKbps: number | null;
+  hasOutboundVideoReport: boolean;
+  videoOutPackets: number | null;
+  videoOutBytes: number | null;
+  videoOutKbps: number | null;
+  videoFramesEncoded: number | null;
+  rttMs: number | null;
+  packetLossPct: number | null;
+  selectedCandidatePair: SelectedCandidatePairDiagnostics | null;
+  localCandidateType: CandidateType | null;
+  remoteCandidateType: CandidateType | null;
+  transportProtocol: string | null;
+  usingTurnRelay: boolean | null;
 }
 
 export interface PeerDiagnosticsSnapshot {
   targetKey: string;
+  participantId: string;
   generation: number;
   role: 'initiator' | 'responder';
   polite: boolean;
   signalingState: RTCSignalingState | 'closed';
-  iceGatheringState: RTCIceGatheringState | 'unknown';
+  iceGatheringState: RTCIceGatheringState | 'unavailable';
   iceConnectionState: RTCIceConnectionState | 'closed';
   connectionState: RTCPeerConnectionState | 'closed';
+  localDescription: PeerDescriptionDiagnostics;
+  remoteDescription: PeerDescriptionDiagnostics;
+  audioSender: TransceiverEndpointDiagnostics;
+  videoSender: TransceiverEndpointDiagnostics;
+  audioReceiver: TransceiverEndpointDiagnostics;
+  videoReceiver: TransceiverEndpointDiagnostics;
   initialOfferStarted: boolean;
   initialNegotiationComplete: boolean;
   makingOffer: boolean;
@@ -85,9 +134,9 @@ export interface WebRtcEngineDiagnostics {
   outboundQueueLength: number;
   pendingAckCount: number;
   peerCount: number;
-  totalDownKbps: number;
-  avgRttMs: number;
-  maxLossPct: number;
+  totalDownKbps: number | null;
+  avgRttMs: number | null;
+  maxLossPct: number | null;
   speakingKey: string | null;
   peers: PeerDiagnosticsSnapshot[];
 }
@@ -117,10 +166,10 @@ interface PeerNegotiationState {
   lastIceCandidateError: string | null;
   lastStatsSnapshot: {
     at: number;
-    audioInBytes: number;
-    videoInBytes: number;
-    audioOutBytes: number;
-    videoOutBytes: number;
+    audioInBytes: number | null;
+    videoInBytes: number | null;
+    audioOutBytes: number | null;
+    videoOutBytes: number | null;
   } | null;
   latestStats: PeerRtpStatsSummary | null;
 }
@@ -130,6 +179,7 @@ interface ManagedPeerEntry {
   pc: RTCPeerConnection;
   state: PeerNegotiationState;
   remoteTracks: Map<string, MediaStreamTrack>;
+  pendingTrackAttachPromises: Promise<unknown>[];
   disconnectTimer: ReturnType<typeof setTimeout> | null;
   recoveryTimer: ReturnType<typeof setTimeout> | null;
   stableResetTimer: ReturnType<typeof setTimeout> | null;
@@ -172,6 +222,22 @@ function defaultCreateMediaStream(tracks: MediaStreamTrack[] = []): MediaStream 
   return new MediaStream(tracks);
 }
 
+export function toPrivacySafePeerId(targetKey: string): string {
+  // FNV-1a 64-bit split hash -> deterministic, non-reversible privacy-safe peer ID
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < targetKey.length; i += 1) {
+    const code = targetKey.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const hex2 = (h2 >>> 0).toString(16).padStart(4, '0').slice(0, 4);
+  return `peer_${hex1}${hex2}`;
+}
+
 function inspectTrackState(track: MediaStreamTrack | undefined): PeerTrackDiagnostics {
   if (!track) {
     return { hasTrack: false, readyState: 'none', muted: false, enabled: false };
@@ -182,6 +248,68 @@ function inspectTrackState(track: MediaStreamTrack | undefined): PeerTrackDiagno
     muted: Boolean(track.muted),
     enabled: Boolean(track.enabled),
   };
+}
+
+function findTransceiverByKind(
+  pc: RTCPeerConnection,
+  kind: 'audio' | 'video',
+): RTCRtpTransceiver | undefined {
+  if (typeof pc.getTransceivers !== 'function') return undefined;
+  const active = pc.getTransceivers().filter((t) => t.currentDirection !== 'stopped');
+  return (
+    active.find((t) => t.mid !== null && (t.sender?.track?.kind === kind || t.receiver?.track?.kind === kind)) ??
+    active.find((t) => t.sender?.track?.kind === kind || t.receiver?.track?.kind === kind)
+  );
+}
+
+function inspectTransceiverEndpoint(
+  transceiver: RTCRtpTransceiver | undefined,
+  endpoint: 'sender' | 'receiver',
+): TransceiverEndpointDiagnostics {
+  if (!transceiver) {
+    return {
+      available: false,
+      transceiverMid: null,
+      direction: 'unavailable',
+      currentDirection: null,
+      hasTrack: false,
+      trackState: 'none',
+      enabled: null,
+      muted: null,
+      active: false,
+    };
+  }
+
+  const track = endpoint === 'sender' ? transceiver.sender?.track ?? null : transceiver.receiver?.track ?? null;
+  const curDir = (transceiver.currentDirection ?? null) as
+    | RTCRtpTransceiverDirection
+    | 'stopped'
+    | null;
+  const directionAllows =
+    endpoint === 'sender'
+      ? curDir === 'sendrecv' || curDir === 'sendonly'
+      : curDir === 'sendrecv' || curDir === 'recvonly';
+
+  return {
+    available: true,
+    transceiverMid: transceiver.mid ?? null,
+    direction: transceiver.direction ?? 'unavailable',
+    currentDirection: curDir,
+    hasTrack: Boolean(track),
+    trackState: !track ? 'none' : track.readyState === 'ended' ? 'ended' : 'live',
+    enabled: track ? Boolean(track.enabled) : null,
+    muted: track ? Boolean(track.muted) : null,
+    active: Boolean(track && track.readyState === 'live' && (curDir === null || directionAllows)),
+  };
+}
+
+function inspectDescriptionState(
+  desc: RTCSessionDescription | RTCSessionDescriptionInit | null | undefined,
+): PeerDescriptionDiagnostics {
+  if (!desc || !desc.type) {
+    return { present: false, type: null };
+  }
+  return { present: true, type: desc.type };
 }
 
 export class WebRtcRoomEngine {
@@ -199,6 +327,7 @@ export class WebRtcRoomEngine {
 
   private peers = new Map<string, ManagedPeerEntry>();
   private generationCounters = new Map<string, number>();
+  private encodedAttachedSenders = new WeakSet<RTCRtpSender>();
   private outboundQueue: OutboundSignalEntry[] = [];
   private pendingAck = new Map<string, OutboundSignalEntry>();
   private seenInboundSignals = new Map<string, string[]>();
@@ -243,6 +372,7 @@ export class WebRtcRoomEngine {
     if (open) {
       this.flushOutboundQueue();
     }
+    this.emitDiagnosticsSnapshot();
   }
 
   public getPeerCount(): number {
@@ -337,11 +467,7 @@ export class WebRtcRoomEngine {
       const pc = entry.pc;
       if (pc.connectionState === 'closed' || pc.signalingState === 'closed') continue;
       try {
-        const transceiver = pc.getTransceivers().find((t) => {
-          const senderKind = t.sender?.track?.kind;
-          const receiverKind = t.receiver?.track?.kind;
-          return senderKind === kind || receiverKind === kind;
-        });
+        const transceiver = findTransceiverByKind(pc, kind);
 
         if (transceiver) {
           await transceiver.sender.replaceTrack(track);
@@ -355,9 +481,11 @@ export class WebRtcRoomEngine {
           if (track && (transceiver.direction === 'recvonly' || transceiver.direction === 'inactive')) {
             transceiver.direction = 'sendrecv';
           }
+          this.attachEncodedSenderIfNeeded(transceiver.sender);
           updatedPeers += 1;
         } else if (track && stream) {
-          pc.addTrack(track, stream);
+          const sender = pc.addTrack(track, stream);
+          this.attachEncodedSenderIfNeeded(sender);
           updatedPeers += 1;
         }
       } catch (err) {
@@ -370,6 +498,7 @@ export class WebRtcRoomEngine {
     if (kind === 'video') {
       this.applyVideoBitrate(this.videoBitrateKbps);
     }
+    this.emitDiagnosticsSnapshot();
     return { updatedPeers, errors };
   }
 
@@ -413,7 +542,11 @@ export class WebRtcRoomEngine {
       existing = undefined;
     }
 
-    const entry = existing ?? this.createOrGetPeer(fromKey);
+    const entry =
+      existing ??
+      this.createOrGetPeer(fromKey, {
+        deferTransceivers: signal.type === 'sdp' && signal.description?.type === 'offer',
+      });
     const { pc, state } = entry;
 
     if (typeof signal.pcGen === 'number' && signal.pcGen < state.generation) {
@@ -426,6 +559,10 @@ export class WebRtcRoomEngine {
         if (this.peers.get(fromKey) !== entry || pc.signalingState === 'closed') return;
 
         if (signal.type === 'sdp' && signal.description) {
+          if (entry.pendingTrackAttachPromises.length > 0) {
+            await Promise.allSettled(entry.pendingTrackAttachPromises.splice(0));
+          }
+
           const description = signal.description;
           const readyForOffer =
             !state.makingOffer &&
@@ -455,6 +592,10 @@ export class WebRtcRoomEngine {
           await this.drainRemoteCandidates(entry);
 
           if (description.type === 'offer') {
+            this.ensureOutgoingTracksOnTransceivers(entry);
+            if (entry.pendingTrackAttachPromises.length > 0) {
+              await Promise.allSettled(entry.pendingTrackAttachPromises.splice(0));
+            }
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             if (pc.localDescription) {
@@ -468,6 +609,7 @@ export class WebRtcRoomEngine {
             state.initialNegotiationComplete = true;
           }
           state.lastError = null;
+          this.emitDiagnosticsSnapshot();
         } else if (signal.type === 'candidate') {
           if (signal.endOfCandidates || signal.candidate === null) {
             if (!pc.remoteDescription) {
@@ -500,6 +642,7 @@ export class WebRtcRoomEngine {
       .catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);
         state.lastError = `Signaling error: ${msg}`;
+        this.emitDiagnosticsSnapshot();
       });
   }
 
@@ -513,6 +656,7 @@ export class WebRtcRoomEngine {
       entry.pc.oniceconnectionstatechange = null;
       entry.pc.onicegatheringstatechange = null;
       entry.pc.onicecandidateerror = null;
+      entry.pc.onsignalingstatechange = null;
       entry.pc.onconnectionstatechange = null;
       entry.pc.onnegotiationneeded = null;
       entry.pc.ontrack = null;
@@ -538,10 +682,11 @@ export class WebRtcRoomEngine {
 
   public async collectDiagnostics(): Promise<WebRtcEngineDiagnostics> {
     const peersArray = Array.from(this.peers.entries());
-    let totalDownKbps = 0;
+    let downKbpsTotal = 0;
+    let hasAnyDownBitrate = false;
     let rttSum = 0;
     let rttCount = 0;
-    let maxLossPct = 0;
+    let maxLossPct: number | null = null;
     let speakingKey: string | null = null;
     let maxAudioLevel = 0;
 
@@ -549,15 +694,22 @@ export class WebRtcRoomEngine {
       peersArray.map(async ([targetKey, entry]) => {
         const statsSummary = await this.collectPeerStats(entry);
         if (statsSummary) {
-          totalDownKbps += statsSummary.audioInKbps + statsSummary.videoInKbps;
-          if (statsSummary.rttMs > 0) {
+          if (statsSummary.audioInKbps !== null || statsSummary.videoInKbps !== null) {
+            downKbpsTotal += (statsSummary.audioInKbps ?? 0) + (statsSummary.videoInKbps ?? 0);
+            hasAnyDownBitrate = true;
+          }
+          if (statsSummary.rttMs !== null && statsSummary.rttMs >= 0) {
             rttSum += statsSummary.rttMs;
             rttCount += 1;
           }
-          if (statsSummary.packetLossPct > maxLossPct) {
-            maxLossPct = statsSummary.packetLossPct;
+          if (statsSummary.packetLossPct !== null) {
+            maxLossPct = maxLossPct === null ? statsSummary.packetLossPct : Math.max(maxLossPct, statsSummary.packetLossPct);
           }
-          if (statsSummary.audioLevel > 0.02 && statsSummary.audioLevel > maxAudioLevel) {
+          if (
+            statsSummary.audioLevel !== null &&
+            statsSummary.audioLevel > 0.02 &&
+            statsSummary.audioLevel > maxAudioLevel
+          ) {
             maxAudioLevel = statsSummary.audioLevel;
             speakingKey = targetKey;
           }
@@ -572,9 +724,9 @@ export class WebRtcRoomEngine {
       outboundQueueLength: this.outboundQueue.length,
       pendingAckCount: this.pendingAck.size,
       peerCount: peerSnapshots.length,
-      totalDownKbps,
-      avgRttMs: rttCount > 0 ? Math.round(rttSum / rttCount) : 0,
-      maxLossPct: Math.round(maxLossPct * 10) / 10,
+      totalDownKbps: hasAnyDownBitrate ? downKbpsTotal : null,
+      avgRttMs: rttCount > 0 ? Math.round(rttSum / rttCount) : null,
+      maxLossPct: maxLossPct !== null ? Math.round(maxLossPct * 10) / 10 : null,
       speakingKey,
       peers: peerSnapshots,
     };
@@ -585,24 +737,88 @@ export class WebRtcRoomEngine {
 
   public getDiagnosticsSnapshotSync(): WebRtcEngineDiagnostics {
     const peers = Array.from(this.peers.values()).map((entry) => this.buildPeerDiagnosticsSnapshot(entry));
+    let downKbpsTotal = 0;
+    let hasAnyDownBitrate = false;
+    let rttSum = 0;
+    let rttCount = 0;
+    let maxLossPct: number | null = null;
+
+    for (const p of peers) {
+      if (!p.stats) continue;
+      if (p.stats.audioInKbps !== null || p.stats.videoInKbps !== null) {
+        downKbpsTotal += (p.stats.audioInKbps ?? 0) + (p.stats.videoInKbps ?? 0);
+        hasAnyDownBitrate = true;
+      }
+      if (p.stats.rttMs !== null) {
+        rttSum += p.stats.rttMs;
+        rttCount += 1;
+      }
+      if (p.stats.packetLossPct !== null) {
+        maxLossPct = maxLossPct === null ? p.stats.packetLossPct : Math.max(maxLossPct, p.stats.packetLossPct);
+      }
+    }
+
     return {
       myKey: this.myKey,
       wsConnected: this.wsOpen,
       outboundQueueLength: this.outboundQueue.length,
       pendingAckCount: this.pendingAck.size,
       peerCount: peers.length,
-      totalDownKbps: peers.reduce(
-        (acc, p) => acc + (p.stats ? p.stats.audioInKbps + p.stats.videoInKbps : 0),
-        0,
-      ),
-      avgRttMs: 0,
-      maxLossPct: 0,
+      totalDownKbps: hasAnyDownBitrate ? downKbpsTotal : null,
+      avgRttMs: rttCount > 0 ? Math.round(rttSum / rttCount) : null,
+      maxLossPct: maxLossPct !== null ? Math.round(maxLossPct * 10) / 10 : null,
       speakingKey: null,
       peers,
     };
   }
 
-  private createOrGetPeer(targetKey: string): ManagedPeerEntry {
+  private ensureOutgoingTracksOnTransceivers(entry: ManagedPeerEntry): void {
+    const { pc } = entry;
+    const outgoingVideo =
+      this.screenStream?.getVideoTracks().find((t) => t.readyState === 'live') ??
+      this.localStream?.getVideoTracks().find((t) => t.readyState === 'live') ??
+      null;
+    const outgoingAudio =
+      this.localStream?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+
+    for (const kind of ['audio', 'video'] as const) {
+      const track = kind === 'audio' ? outgoingAudio : outgoingVideo;
+      if (!track) continue;
+      const transceiver = findTransceiverByKind(pc, kind);
+      if (!transceiver) continue;
+      if (transceiver.sender.track !== track) {
+        const streamForKind =
+          kind === 'video' && this.screenStream?.getVideoTracks().length
+            ? this.screenStream
+            : this.localStream;
+        const p = transceiver.sender.replaceTrack(track).catch(() => {});
+        entry.pendingTrackAttachPromises.push(p);
+        if (streamForKind && typeof transceiver.sender.setStreams === 'function') {
+          try {
+            transceiver.sender.setStreams(streamForKind);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      if (transceiver.direction === 'recvonly' || transceiver.direction === 'inactive') {
+        transceiver.direction = 'sendrecv';
+      }
+      this.attachEncodedSenderIfNeeded(transceiver.sender);
+    }
+  }
+
+  private attachEncodedSenderIfNeeded(sender: RTCRtpSender): void {
+    if (!this.e2eeKey || !supportsEncodedMediaTransforms()) return;
+    if (this.encodedAttachedSenders.has(sender)) return;
+    this.encodedAttachedSenders.add(sender);
+    attachEncodedSenderTransform(sender, this.e2eeKey);
+  }
+
+  private createOrGetPeer(
+    targetKey: string,
+    options?: { deferTransceivers?: boolean },
+  ): ManagedPeerEntry {
     const existing = this.peers.get(targetKey);
     if (existing && existing.pc.connectionState !== 'closed' && existing.pc.signalingState !== 'closed') {
       return existing;
@@ -644,43 +860,15 @@ export class WebRtcRoomEngine {
       pc,
       state,
       remoteTracks: new Map(),
+      pendingTrackAttachPromises: [],
       disconnectTimer: null,
       recoveryTimer: null,
       stableResetTimer: null,
     };
     this.peers.set(targetKey, entry);
 
-    const outgoingVideo =
-      this.screenStream?.getVideoTracks().find((t) => t.readyState === 'live') ??
-      this.localStream?.getVideoTracks().find((t) => t.readyState === 'live') ??
-      null;
-    const outgoingAudio =
-      this.localStream?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
-
-    for (const kind of ['audio', 'video'] as const) {
-      const streamForKind =
-        kind === 'video' && this.screenStream?.getVideoTracks().length
-          ? this.screenStream
-          : this.localStream;
-      const transceiver = pc.addTransceiver(kind, {
-        direction: 'sendrecv',
-        streams: streamForKind ? [streamForKind] : [],
-      });
-      const track = kind === 'audio' ? outgoingAudio : outgoingVideo;
-      if (track) {
-        void transceiver.sender.replaceTrack(track).catch(() => {});
-        if (streamForKind && typeof transceiver.sender.setStreams === 'function') {
-          try {
-            transceiver.sender.setStreams(streamForKind);
-          } catch {
-            // ignore
-          }
-        }
-      }
-      if (useEncodedFrames && this.e2eeKey) {
-        attachEncodedSenderTransform(transceiver.sender, this.e2eeKey);
-      }
-    }
+    // Attach all RTCPeerConnection event handlers BEFORE creating transceivers so no event is ever missed.
+    let offerQueued = false;
 
     pc.onicecandidate = (ev) => {
       if (this.peers.get(targetKey) !== entry) return;
@@ -705,10 +893,16 @@ export class WebRtcRoomEngine {
       this.emitDiagnosticsSnapshot();
     };
 
+    pc.onsignalingstatechange = () => {
+      if (this.peers.get(targetKey) !== entry) return;
+      this.emitDiagnosticsSnapshot();
+    };
+
     pc.onicecandidateerror = (ev) => {
       if (this.peers.get(targetKey) !== entry) return;
       const e = ev as RTCPeerConnectionIceErrorEvent;
       state.lastIceCandidateError = `${e.errorCode || 'ICE_ERR'}: ${e.errorText || 'Candidate error'}`;
+      this.emitDiagnosticsSnapshot();
     };
 
     pc.onnegotiationneeded = () => {
@@ -717,6 +911,7 @@ export class WebRtcRoomEngine {
         // Deterministic ownership: non-initiating peer waits for the initial remote offer.
         return;
       }
+      offerQueued = true;
       this.enqueueOfferNegotiation(entry, false);
     };
 
@@ -752,6 +947,7 @@ export class WebRtcRoomEngine {
         }
         this.triggerRecovery(entry, 'ice_failed');
       }
+      this.emitDiagnosticsSnapshot();
     };
 
     pc.onconnectionstatechange = () => {
@@ -773,7 +969,14 @@ export class WebRtcRoomEngine {
       }
 
       const track = ev.track;
-      entry.remoteTracks.set(track.id || track.kind, track);
+      const midKey = ev.transceiver?.mid ? `${track.kind}:${ev.transceiver.mid}` : track.kind;
+      // Remove any ended or earlier track of the same kind from a superseded transceiver so freshStream stays current.
+      for (const [existingTrackKey, existingTrack] of Array.from(entry.remoteTracks.entries())) {
+        if (existingTrack.kind === track.kind && (existingTrack.readyState === 'ended' || existingTrackKey === midKey)) {
+          entry.remoteTracks.delete(existingTrackKey);
+        }
+      }
+      entry.remoteTracks.set(midKey, track);
 
       const notifyStreamUpdate = () => {
         if (this.peers.get(targetKey) !== entry) return;
@@ -782,17 +985,64 @@ export class WebRtcRoomEngine {
         );
         const freshStream = this.createStream(liveTracks);
         this.callbacks.onRemoteStreamChange(targetKey, freshStream);
+        this.emitDiagnosticsSnapshot();
       };
 
       track.onmute = () => notifyStreamUpdate();
       track.onunmute = () => notifyStreamUpdate();
       track.onended = () => {
-        entry.remoteTracks.delete(track.id || track.kind);
+        entry.remoteTracks.delete(midKey);
         notifyStreamUpdate();
       };
 
       notifyStreamUpdate();
     };
+
+    const outgoingVideo =
+      this.screenStream?.getVideoTracks().find((t) => t.readyState === 'live') ??
+      this.localStream?.getVideoTracks().find((t) => t.readyState === 'live') ??
+      null;
+    const outgoingAudio =
+      this.localStream?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+
+    // Only the initial offerer pre-creates transceivers before negotiation.
+    // The responder creates transceivers via setRemoteDescription(offer) and attaches tracks in handleRemoteSignal
+    // so remote m-lines are matched cleanly instead of creating orphaned extra transceivers.
+    const createInitialTransceivers = shouldInitiate && !options?.deferTransceivers;
+    if (createInitialTransceivers) {
+      for (const kind of ['audio', 'video'] as const) {
+        const streamForKind =
+          kind === 'video' && this.screenStream?.getVideoTracks().length
+            ? this.screenStream
+            : this.localStream;
+        const transceiver = pc.addTransceiver(kind, {
+          direction: 'sendrecv',
+          streams: streamForKind ? [streamForKind] : [],
+        });
+        const track = kind === 'audio' ? outgoingAudio : outgoingVideo;
+        if (track) {
+          const attachPromise = transceiver.sender.replaceTrack(track).catch(() => {});
+          entry.pendingTrackAttachPromises.push(attachPromise);
+          if (streamForKind && typeof transceiver.sender.setStreams === 'function') {
+            try {
+              transceiver.sender.setStreams(streamForKind);
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (useEncodedFrames && this.e2eeKey) {
+          this.attachEncodedSenderIfNeeded(transceiver.sender);
+        }
+      }
+
+      queueMicrotask(() => {
+        if (this.peers.get(targetKey) !== entry || pc.signalingState === 'closed') return;
+        if (!offerQueued && !state.initialOfferStarted && !state.makingOffer && pc.signalingState === 'stable') {
+          this.enqueueOfferNegotiation(entry, false);
+        }
+      });
+    }
 
     return entry;
   }
@@ -804,6 +1054,10 @@ export class WebRtcRoomEngine {
         if (this.peers.get(targetKey) !== entry || pc.signalingState === 'closed') return;
         if (!iceRestart && !state.shouldInitiate && !state.initialNegotiationComplete) return;
         if (pc.signalingState !== 'stable') return;
+
+        if (entry.pendingTrackAttachPromises.length > 0) {
+          await Promise.allSettled(entry.pendingTrackAttachPromises.splice(0));
+        }
 
         try {
           state.makingOffer = true;
@@ -822,9 +1076,11 @@ export class WebRtcRoomEngine {
               description: pc.localDescription,
             });
           }
+          this.emitDiagnosticsSnapshot();
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           state.lastError = `Offer failed: ${msg}`;
+          this.emitDiagnosticsSnapshot();
         } finally {
           state.makingOffer = false;
         }
@@ -832,6 +1088,7 @@ export class WebRtcRoomEngine {
       .catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);
         state.lastError = `Negotiation chain failed: ${msg}`;
+        this.emitDiagnosticsSnapshot();
       });
   }
 
@@ -919,8 +1176,7 @@ export class WebRtcRoomEngine {
             const recreated = this.createOrGetPeer(targetKey);
             recreated.state.recreateAttempts = nextAttempt;
           } else {
-            // Non-initiator waits for refreshed offer or can nudge by setting counter
-            this.generationCounters.set(targetKey, (this.generationCounters.get(targetKey) ?? 0));
+            this.generationCounters.set(targetKey, this.generationCounters.get(targetKey) ?? 0);
           }
           this.emitDiagnosticsSnapshot();
         })();
@@ -1045,54 +1301,67 @@ export class WebRtcRoomEngine {
     }
     try {
       const reportMap = await entry.pc.getStats();
+
+      let hasInboundAudioReport = false;
       let audioInPackets = 0;
       let audioInPacketsLost = 0;
       let audioInBytes = 0;
-      let audioLevel = 0;
+      let audioLevel: number | null = null;
+
+      let hasInboundVideoReport = false;
       let videoInPackets = 0;
       let videoInPacketsLost = 0;
       let videoInBytes = 0;
       let videoFramesDecoded = 0;
       let videoWidth = 0;
       let videoHeight = 0;
+
+      let hasOutboundAudioReport = false;
       let audioOutPackets = 0;
       let audioOutBytes = 0;
+
+      let hasOutboundVideoReport = false;
       let videoOutPackets = 0;
       let videoOutBytes = 0;
-      let rttMs = 0;
-      let localCandidateType: PeerRtpStatsSummary['localCandidateType'] = 'unknown';
-      let remoteCandidateType: PeerRtpStatsSummary['remoteCandidateType'] = 'unknown';
-      let transportProtocol = 'unknown';
-      let selectedPairLocalId = '';
-      let selectedPairRemoteId = '';
-      const candidateTypes = new Map<string, { candidateType: string; protocol: string }>();
+      let videoFramesEncoded = 0;
+
+      let transportSelectedPairId = '';
+      const candidatePairs = new Map<string, Record<string, unknown>>();
+      const candidates = new Map<string, { candidateType: string; protocol: string; networkType: string | null }>();
 
       reportMap.forEach((rawReport) => {
         const r = rawReport as unknown as Record<string, unknown>;
+        const id = String(rawReport.id || r['id'] || '');
         const type = String(rawReport.type || r['type'] || '');
 
-        if (type === 'local-candidate' || type === 'remote-candidate') {
-          const id = String(rawReport.id || r['id'] || '');
+        if (type === 'transport') {
+          if (typeof r['selectedCandidatePairId'] === 'string' && r['selectedCandidatePairId']) {
+            transportSelectedPairId = r['selectedCandidatePairId'];
+          }
+        } else if (type === 'local-candidate' || type === 'remote-candidate') {
           if (id) {
-            candidateTypes.set(id, {
+            candidates.set(id, {
               candidateType: String(r['candidateType'] || 'unknown'),
               protocol: String(r['protocol'] || 'unknown'),
+              networkType: typeof r['networkType'] === 'string' ? r['networkType'] : null,
             });
           }
         } else if (type === 'candidate-pair') {
-          if ((r['selected'] === true || r['nominated'] === true) && r['state'] === 'succeeded') {
-            rttMs = Math.max(rttMs, Math.round(Number(r['currentRoundTripTime'] || 0) * 1000));
-            selectedPairLocalId = String(r['localCandidateId'] || '');
-            selectedPairRemoteId = String(r['remoteCandidateId'] || '');
+          if (id) {
+            candidatePairs.set(id, r);
           }
         } else if (type === 'inbound-rtp') {
           const kind = String(r['kind'] || r['mediaType'] || '');
           if (kind === 'audio') {
+            hasInboundAudioReport = true;
             audioInPackets += Number(r['packetsReceived'] || 0);
             audioInPacketsLost += Number(r['packetsLost'] || 0);
             audioInBytes += Number(r['bytesReceived'] || 0);
-            audioLevel = Math.max(audioLevel, Number(r['audioLevel'] || 0));
+            if (typeof r['audioLevel'] === 'number' && Number.isFinite(r['audioLevel'])) {
+              audioLevel = Math.max(audioLevel ?? 0, Number(r['audioLevel']));
+            }
           } else if (kind === 'video') {
+            hasInboundVideoReport = true;
             videoInPackets += Number(r['packetsReceived'] || 0);
             videoInPacketsLost += Number(r['packetsLost'] || 0);
             videoInBytes += Number(r['bytesReceived'] || 0);
@@ -1103,64 +1372,141 @@ export class WebRtcRoomEngine {
         } else if (type === 'outbound-rtp') {
           const kind = String(r['kind'] || r['mediaType'] || '');
           if (kind === 'audio') {
+            hasOutboundAudioReport = true;
             audioOutPackets += Number(r['packetsSent'] || 0);
             audioOutBytes += Number(r['bytesSent'] || 0);
           } else if (kind === 'video') {
+            hasOutboundVideoReport = true;
             videoOutPackets += Number(r['packetsSent'] || 0);
             videoOutBytes += Number(r['bytesSent'] || 0);
+            videoFramesEncoded += Number(r['framesEncoded'] || 0);
           }
         }
       });
 
-      const localCand = selectedPairLocalId ? candidateTypes.get(selectedPairLocalId) : undefined;
-      const remoteCand = selectedPairRemoteId ? candidateTypes.get(selectedPairRemoteId) : undefined;
-      if (localCand) {
-        localCandidateType = normalizeCandidateType(localCand.candidateType);
-        transportProtocol = localCand.protocol || transportProtocol;
+      // Resolve selected candidate pair using WebRTC stats priority:
+      // 1) transport.selectedCandidatePairId
+      // 2) candidate-pair with selected === true
+      // 3) candidate-pair with nominated === true && state === 'succeeded'
+      let selectedPairId: string | null = null;
+      let selectedPair: Record<string, unknown> | null = null;
+      if (transportSelectedPairId && candidatePairs.has(transportSelectedPairId)) {
+        selectedPairId = transportSelectedPairId;
+        selectedPair = candidatePairs.get(transportSelectedPairId) ?? null;
+      } else {
+        for (const [id, pair] of candidatePairs.entries()) {
+          if (pair['selected'] === true) {
+            selectedPairId = id;
+            selectedPair = pair;
+            break;
+          }
+        }
+        if (!selectedPair) {
+          for (const [id, pair] of candidatePairs.entries()) {
+            if (pair['nominated'] === true && pair['state'] === 'succeeded') {
+              selectedPairId = id;
+              selectedPair = pair;
+              break;
+            }
+          }
+        }
       }
-      if (remoteCand) {
-        remoteCandidateType = normalizeCandidateType(remoteCand.candidateType);
+
+      let rttMs: number | null = null;
+      let localCandidateType: CandidateType | null = null;
+      let remoteCandidateType: CandidateType | null = null;
+      let transportProtocol: string | null = null;
+      let usingTurnRelay: boolean | null = null;
+      let selectedCandidatePair: SelectedCandidatePairDiagnostics | null = null;
+
+      if (selectedPair) {
+        const localCand = candidates.get(String(selectedPair['localCandidateId'] || ''));
+        const remoteCand = candidates.get(String(selectedPair['remoteCandidateId'] || ''));
+        if (localCand) {
+          localCandidateType = normalizeCandidateType(localCand.candidateType);
+          transportProtocol = localCand.protocol !== 'unknown' ? localCand.protocol : null;
+        }
+        if (remoteCand) {
+          remoteCandidateType = normalizeCandidateType(remoteCand.candidateType);
+        }
+        if (localCandidateType !== null || remoteCandidateType !== null) {
+          usingTurnRelay = localCandidateType === 'relay' || remoteCandidateType === 'relay';
+        }
+        if (
+          typeof selectedPair['currentRoundTripTime'] === 'number' &&
+          Number.isFinite(selectedPair['currentRoundTripTime'])
+        ) {
+          rttMs = Math.round(Number(selectedPair['currentRoundTripTime']) * 1000);
+        }
+        selectedCandidatePair = {
+          available: true,
+          id: selectedPairId,
+          state: typeof selectedPair['state'] === 'string' ? selectedPair['state'] : null,
+          nominated: typeof selectedPair['nominated'] === 'boolean' ? selectedPair['nominated'] : null,
+          selected: typeof selectedPair['selected'] === 'boolean' ? selectedPair['selected'] : null,
+          protocol: transportProtocol,
+          localCandidateType,
+          remoteCandidateType,
+          localNetworkType: localCand?.networkType ?? null,
+          usingTurnRelay,
+        };
       }
 
       const now = Date.now();
       const prev = entry.state.lastStatsSnapshot;
       const dtMs = prev && now > prev.at ? now - prev.at : 0;
-      const kbps = (cur: number, old: number) =>
-        dtMs > 0 ? Math.max(0, Math.round(((cur - old) * 8) / dtMs)) : 0;
+      const computeKbps = (hasReport: boolean, curBytes: number, oldBytes: number | null): number | null => {
+        if (!hasReport || oldBytes === null || dtMs <= 0) return null;
+        return Math.max(0, Math.round(((curBytes - oldBytes) * 8) / dtMs));
+      };
 
-      const totalRx = audioInPackets + videoInPackets;
-      const totalLost = audioInPacketsLost + videoInPacketsLost;
-      const lossPct = totalRx + totalLost > 0 ? Math.round((totalLost / (totalRx + totalLost)) * 1000) / 10 : 0;
+      const totalRx = (hasInboundAudioReport ? audioInPackets : 0) + (hasInboundVideoReport ? videoInPackets : 0);
+      const totalLost =
+        (hasInboundAudioReport ? audioInPacketsLost : 0) + (hasInboundVideoReport ? videoInPacketsLost : 0);
+      const packetLossPct =
+        (hasInboundAudioReport || hasInboundVideoReport) && totalRx + totalLost > 0
+          ? Math.round((Math.max(0, totalLost) / (totalRx + Math.max(0, totalLost))) * 1000) / 10
+          : null;
 
       const summary: PeerRtpStatsSummary = {
         collectedAt: new Date(now).toISOString(),
-        audioInPackets,
-        audioInPacketsLost,
-        audioInKbps: prev ? kbps(audioInBytes, prev.audioInBytes) : 0,
+        hasInboundAudioReport,
+        audioInPackets: hasInboundAudioReport ? audioInPackets : null,
+        audioInPacketsLost: hasInboundAudioReport ? audioInPacketsLost : null,
+        audioInBytes: hasInboundAudioReport ? audioInBytes : null,
+        audioInKbps: computeKbps(hasInboundAudioReport, audioInBytes, prev?.audioInBytes ?? null),
         audioLevel,
-        videoInPackets,
-        videoInPacketsLost,
-        videoInKbps: prev ? kbps(videoInBytes, prev.videoInBytes) : 0,
-        videoFramesDecoded,
-        videoResolution: videoWidth > 0 && videoHeight > 0 ? `${videoWidth}x${videoHeight}` : null,
-        audioOutPackets,
-        audioOutKbps: prev ? kbps(audioOutBytes, prev.audioOutBytes) : 0,
-        videoOutPackets,
-        videoOutKbps: prev ? kbps(videoOutBytes, prev.videoOutBytes) : 0,
+        hasInboundVideoReport,
+        videoInPackets: hasInboundVideoReport ? videoInPackets : null,
+        videoInPacketsLost: hasInboundVideoReport ? videoInPacketsLost : null,
+        videoInBytes: hasInboundVideoReport ? videoInBytes : null,
+        videoInKbps: computeKbps(hasInboundVideoReport, videoInBytes, prev?.videoInBytes ?? null),
+        videoFramesDecoded: hasInboundVideoReport ? videoFramesDecoded : null,
+        videoResolution: hasInboundVideoReport && videoWidth > 0 && videoHeight > 0 ? `${videoWidth}x${videoHeight}` : null,
+        hasOutboundAudioReport,
+        audioOutPackets: hasOutboundAudioReport ? audioOutPackets : null,
+        audioOutBytes: hasOutboundAudioReport ? audioOutBytes : null,
+        audioOutKbps: computeKbps(hasOutboundAudioReport, audioOutBytes, prev?.audioOutBytes ?? null),
+        hasOutboundVideoReport,
+        videoOutPackets: hasOutboundVideoReport ? videoOutPackets : null,
+        videoOutBytes: hasOutboundVideoReport ? videoOutBytes : null,
+        videoOutKbps: computeKbps(hasOutboundVideoReport, videoOutBytes, prev?.videoOutBytes ?? null),
+        videoFramesEncoded: hasOutboundVideoReport ? videoFramesEncoded : null,
         rttMs,
-        packetLossPct: lossPct,
+        packetLossPct,
+        selectedCandidatePair,
         localCandidateType,
         remoteCandidateType,
         transportProtocol,
-        usingTurnRelay: localCandidateType === 'relay' || remoteCandidateType === 'relay',
+        usingTurnRelay,
       };
 
       entry.state.lastStatsSnapshot = {
         at: now,
-        audioInBytes,
-        videoInBytes,
-        audioOutBytes,
-        videoOutBytes,
+        audioInBytes: hasInboundAudioReport ? audioInBytes : null,
+        videoInBytes: hasInboundVideoReport ? videoInBytes : null,
+        audioOutBytes: hasOutboundAudioReport ? audioOutBytes : null,
+        videoOutBytes: hasOutboundVideoReport ? videoOutBytes : null,
       };
       entry.state.latestStats = summary;
       return summary;
@@ -1172,8 +1518,10 @@ export class WebRtcRoomEngine {
   private buildPeerDiagnosticsSnapshot(entry: ManagedPeerEntry): PeerDiagnosticsSnapshot {
     const { pc, state, targetKey, remoteTracks } = entry;
     const tracks = Array.from(remoteTracks.values());
-    const audioTrack = tracks.find((t) => t.kind === 'audio');
-    const videoTrack = tracks.find((t) => t.kind === 'video');
+    const audioTransceiver = findTransceiverByKind(pc, 'audio');
+    const videoTransceiver = findTransceiverByKind(pc, 'video');
+    const audioTrack = tracks.find((t) => t.kind === 'audio') ?? audioTransceiver?.receiver?.track;
+    const videoTrack = tracks.find((t) => t.kind === 'video') ?? videoTransceiver?.receiver?.track;
     const remoteAudioTrack = inspectTrackState(audioTrack);
     const remoteVideoTrack = inspectTrackState(videoTrack);
 
@@ -1182,15 +1530,15 @@ export class WebRtcRoomEngine {
       warnings.push('ICE/Peer connection failed; TURN relay or network recovery needed.');
     }
     if (
-      (pc.connectionState === 'connected' || pc.iceConnectionState === 'connected') &&
+      (pc.connectionState === 'connected' || pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') &&
       state.latestStats &&
-      state.latestStats.audioInPackets === 0 &&
+      (state.latestStats.audioInPackets === 0 || !state.latestStats.hasInboundAudioReport) &&
       remoteAudioTrack.hasTrack
     ) {
       warnings.push('Remote audio track exists, but 0 inbound RTP audio packets were received.');
     }
     if (remoteAudioTrack.hasTrack && remoteAudioTrack.muted) {
-      warnings.push('Remote audio track is currently muted (sender silent or paused).');
+      warnings.push('Remote audio track is currently muted (no incoming RTP frames or sender muted).');
     }
     if (state.lastIceCandidateError) {
       warnings.push(state.lastIceCandidateError);
@@ -1198,13 +1546,20 @@ export class WebRtcRoomEngine {
 
     return {
       targetKey,
+      participantId: toPrivacySafePeerId(targetKey),
       generation: state.generation,
       role: state.shouldInitiate ? 'initiator' : 'responder',
       polite: state.polite,
       signalingState: pc.signalingState ?? 'closed',
-      iceGatheringState: pc.iceGatheringState ?? 'unknown',
+      iceGatheringState: pc.iceGatheringState ?? 'unavailable',
       iceConnectionState: pc.iceConnectionState ?? 'closed',
       connectionState: pc.connectionState ?? 'closed',
+      localDescription: inspectDescriptionState(pc.localDescription),
+      remoteDescription: inspectDescriptionState(pc.remoteDescription),
+      audioSender: inspectTransceiverEndpoint(audioTransceiver, 'sender'),
+      videoSender: inspectTransceiverEndpoint(videoTransceiver, 'sender'),
+      audioReceiver: inspectTransceiverEndpoint(audioTransceiver, 'receiver'),
+      videoReceiver: inspectTransceiverEndpoint(videoTransceiver, 'receiver'),
       initialOfferStarted: state.initialOfferStarted,
       initialNegotiationComplete: state.initialNegotiationComplete,
       makingOffer: state.makingOffer,
@@ -1227,7 +1582,7 @@ export class WebRtcRoomEngine {
   }
 }
 
-function normalizeCandidateType(raw: string): PeerRtpStatsSummary['localCandidateType'] {
+function normalizeCandidateType(raw: string): CandidateType {
   if (raw === 'host' || raw === 'srflx' || raw === 'prflx' || raw === 'relay') return raw;
   return 'unknown';
 }

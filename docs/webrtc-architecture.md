@@ -54,26 +54,37 @@ WebRTC connections between participants behind symmetric NATs, cellular carriers
    ```env
    TURN_URLS=turn:turn.yourdomain.com:3478?transport=udp,turn:turn.yourdomain.com:3478?transport=tcp,turns:turn.yourdomain.com:5349?transport=tcp
    TURN_SECRET=<STRONG_RANDOM_SECRET>
+   TURN_TTL_SECONDS=43200
    ```
-   The server generates short-lived (12-hour) HMAC-SHA1 credentials per participant (`<unix-expiry>:<participantKey>`).
+   The server generates short-lived HMAC-SHA1 credentials per participant (`<unix-expiry>:<participantKey>`). `TURN_SECRET` never leaves the server.
 
 ### Option B: Static Credentials or Managed TURN JSON
 - Static credentials: set `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`.
-- Managed provider (Metered, Twilio, Cloudflare Calls, Xirsys): set `ICE_SERVERS_JSON` with the provider's JSON array of STUN/TURN entries.
+- Managed provider (Metered, Twilio, Cloudflare Calls, Xirsys): set `ICE_SERVERS_JSON` with the provider's JSON array of STUN/TURN entries (`urls`, `username`, `credential`).
 
-When no TURN server is configured, `/api/rooms/:sessionId/ice-servers` and the in-room Connection Diagnostics Panel surface the explicit warning:
+When no TURN server is configured, `/api/rooms/:sessionId/ice-servers`, `/api/health/live`, and the in-room Connection Diagnostics Panel surface the explicit warning:
 > `TURN relay is not configured. Some networks may not establish media connections.`
 
 ---
 
-## 3. Railway Single-Replica vs Multi-Replica WebSocket Scaling
+## 3. Railway Environment Variables & Single-Replica vs Multi-Replica WebSocket Scaling
+
+### Exact Railway Production Variables
+| Variable | Required? | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Required | PostgreSQL connection string |
+| `ROOM_TOKEN_SECRET` | Required | Signs room & WebSocket join tokens |
+| `TURN_URLS` + `TURN_SECRET` (or `TURN_USERNAME` + `TURN_CREDENTIAL`, or `ICE_SERVERS_JSON`) | Required for NAT/firewall reliability | Enables UDP, TCP, and TLS TURN relay |
+| `STUN_URLS` | Optional | Custom STUN URLs (defaults to Google STUN) |
+| `TURN_TTL_SECONDS` | Optional | Short-lived REST credential TTL (`60`–`86400`, default `43200`) |
+| `REDIS_URL` | Required ONLY if replicas > 1 | Enables cross-instance WebSocket signaling Pub/Sub |
 
 ### Architecture Modes (`src/server/signalingBus.ts` + `src/server/ws.ts`)
 - **Single-Instance Mode (default when `REDIS_URL` is unset)**:
   - All active WebSocket clients and presence states live in memory in the Node.js process.
   - **Requirement**: On Railway, the app service **must run with 1 replica** when `REDIS_URL` is not configured. Scaling horizontally without `REDIS_URL` splits room participants across processes so WebSocket signals fail to reach peers on other replicas.
 - **Multi-Instance Mode (when `REDIS_URL` is set)**:
-  - `src/server/signalingBus.ts` connects to Redis (`redis://` or `rediss://`) via a zero-dependency RESP2 Pub/Sub client on channel `vornroom:ws:bus:v1`.
+  - `src/server/signalingBus.ts` connects to Redis (`redis://` or `rediss://`) via a zero-dependency RESP2 Pub/Sub client on channel `vornroom:ws:signaling:v1`.
   - Room broadcasts, participant-targeted `webrtc:signal` packets, kicks, room closes, and presence updates synchronize across all Node.js replicas automatically.
   - Note: Local-instance in-memory state (`createInMemoryDatabase`) is only for local development when `DATABASE_URL` is absent; production multi-replica deployments must use PostgreSQL + `REDIS_URL`.
 

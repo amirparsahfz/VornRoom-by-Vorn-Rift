@@ -4,7 +4,7 @@ import test from 'node:test';
 import WebSocket from 'ws';
 import { getIceConfiguration, getServerTurnDiagnostics } from '../src/server/ice.ts';
 import { SignalingBus, type BusEnvelope } from '../src/server/signalingBus.ts';
-import { WebRtcRoomEngine, type RoomRtcSignal } from '../src/lib/webrtcManager.ts';
+import { toPrivacySafePeerId, WebRtcRoomEngine, type RoomRtcSignal } from '../src/lib/webrtcManager.ts';
 
 const BASE_URL = 'http://127.0.0.1:3000';
 const WS_URL = 'ws://127.0.0.1:3000/ws';
@@ -76,6 +76,33 @@ test('getIceConfiguration flags TURN_URLS configured without credentials', () =>
     const cfg = getIceConfiguration('u_7');
     assert.equal(cfg.diagnostics.hasTurn, false);
     assert.ok(cfg.diagnostics.warnings.some((w) => w.includes('credentials')));
+  } finally {
+    process.env = saved;
+  }
+});
+
+test('getIceConfiguration validates ICE_SERVERS_JSON TURN credentials and TURN_TTL_SECONDS', () => {
+  const saved = { ...process.env };
+  try {
+    process.env['ICE_SERVERS_JSON'] = JSON.stringify([
+      { urls: ['stun:stun.l.google.com:19302'] },
+      { urls: ['turn:relay.example.com:3478?transport=tcp'] },
+    ]);
+    const jsonCfg = getIceConfiguration('u_8');
+    assert.equal(jsonCfg.diagnostics.mode, 'ice_servers_json');
+    assert.equal(jsonCfg.diagnostics.supportsTcpRelay, true);
+    assert.ok(jsonCfg.diagnostics.warnings.some((w) => w.includes('missing username or credential')));
+
+    delete process.env['ICE_SERVERS_JSON'];
+    process.env['TURN_URLS'] = 'turn:relay.example.com:3478?transport=udp';
+    process.env['TURN_SECRET'] = 'ttl-secret-test';
+    process.env['TURN_TTL_SECONDS'] = '120';
+    const before = Math.floor(Date.now() / 1000);
+    const restCfg = getIceConfiguration('u_8');
+    const turnEntry = restCfg.iceServers.find((s) => Boolean(s.username));
+    assert.ok(turnEntry?.username);
+    const expiryUnix = Number(turnEntry.username.split(':')[0]);
+    assert.ok(expiryUnix >= before + 115 && expiryUnix <= before + 125);
   } finally {
     process.env = saved;
   }
@@ -254,7 +281,9 @@ class MockRTCPeerConnection {
   ontrack: ((ev: { track: MediaStreamTrack; receiver?: unknown }) => void) | null = null;
 
   transceivers: Array<{
+    mid: string | null;
     direction: RTCRtpTransceiverDirection;
+    currentDirection: RTCRtpTransceiverDirection | null;
     sender: {
       track: MediaStreamTrack | null;
       replaceTrack: (t: MediaStreamTrack | null) => Promise<void>;
@@ -275,7 +304,9 @@ class MockRTCPeerConnection {
     const senderTrack = null;
     const recvTrack = new MockMediaTrack(kind) as unknown as MediaStreamTrack;
     const transceiver = {
+      mid: null as string | null,
       direction: 'sendrecv' as RTCRtpTransceiverDirection,
+      currentDirection: null as RTCRtpTransceiverDirection | null,
       sender: {
         track: senderTrack as MediaStreamTrack | null,
         replaceTrack: async (t: MediaStreamTrack | null) => {
@@ -343,8 +374,14 @@ class MockRTCPeerConnection {
     const next = desc ?? (this.signalingState === 'have-remote-offer' ? await this.createAnswer() : await this.createOffer());
     this.localDescription = next;
     if (next.type === 'offer') {
+      this.transceivers.forEach((tr, idx) => {
+        if (tr.mid === null) tr.mid = String(idx);
+      });
       this.signalingState = 'have-local-offer';
     } else if (next.type === 'answer') {
+      this.transceivers.forEach((tr) => {
+        if (tr.mid !== null) tr.currentDirection = tr.direction;
+      });
       this.signalingState = 'stable';
     }
   }
@@ -352,8 +389,35 @@ class MockRTCPeerConnection {
   async setRemoteDescription(desc: RTCSessionDescriptionInit) {
     this.remoteDescription = desc;
     if (desc.type === 'offer') {
+      const hasBoundTransceivers = this.transceivers.some((t) => t.mid !== null);
+      if (!hasBoundTransceivers) {
+        // JSEP: incoming offer creates new recvonly transceivers bound to remote mids ("0", "1")
+        // rather than associating unassociated pre-offer addTransceiver() slots.
+        for (const [idx, kind] of (['audio', 'video'] as const).entries()) {
+          const recvTrack = new MockMediaTrack(kind) as unknown as MediaStreamTrack;
+          const tr = {
+            mid: String(idx),
+            direction: 'recvonly' as RTCRtpTransceiverDirection,
+            currentDirection: null as RTCRtpTransceiverDirection | null,
+            sender: {
+              track: null as MediaStreamTrack | null,
+              replaceTrack: async (t: MediaStreamTrack | null) => {
+                tr.sender.track = t;
+              },
+              setStreams: () => {},
+              getParameters: () => ({ encodings: [{}], codecs: [], headerExtensions: [], rtcp: {}, transactionId: '1' } as unknown as RTCRtpSendParameters),
+              setParameters: async () => {},
+            },
+            receiver: { track: recvTrack },
+          };
+          this.transceivers.push(tr);
+        }
+      }
       this.signalingState = 'have-remote-offer';
     } else if (desc.type === 'answer') {
+      this.transceivers.forEach((tr) => {
+        if (tr.mid !== null) tr.currentDirection = tr.direction;
+      });
       this.signalingState = 'stable';
     }
   }
@@ -415,6 +479,10 @@ test('WebRtcRoomEngine deterministic initial offer ownership prevents competing 
     onRemoteStreamChange: () => {},
   });
 
+  const streamA = new MockMediaStream([new MockMediaTrack('audio'), new MockMediaTrack('video')]) as unknown as MediaStream;
+  const streamB = new MockMediaStream([new MockMediaTrack('audio'), new MockMediaTrack('video')]) as unknown as MediaStream;
+  engineA.setStreams(streamA, null);
+  engineB.setStreams(streamB, null);
   engineA.setIdentity('u_1', null);
   engineB.setIdentity('u_2', null);
   engineA.setWsConnected(true);
@@ -435,6 +503,13 @@ test('WebRtcRoomEngine deterministic initial offer ownership prevents competing 
   assert.equal(pcsB.length, 1);
   assert.equal(pcsA[0].offerCalls, 1, 'Initiator u_1 must create exactly one initial offer');
   assert.equal(pcsB[0].offerCalls, 0, 'Responder u_2 must NOT create a competing initial offer');
+  assert.equal(pcsB[0].transceivers.length, 2, 'Responder must match the 2 offer transceivers without orphaned extras');
+  assert.equal(pcsB[0].transceivers[0]?.mid, '0');
+  assert.equal(pcsB[0].transceivers[1]?.mid, '1');
+  assert.equal(pcsB[0].transceivers[0]?.currentDirection, 'sendrecv');
+  assert.equal(pcsB[0].transceivers[1]?.currentDirection, 'sendrecv');
+  assert.ok(pcsB[0].transceivers[0]?.sender.track, 'Responder audio sender must have local track attached');
+  assert.ok(pcsB[0].transceivers[1]?.sender.track, 'Responder video sender must have local track attached');
   assert.equal(pcsA[0].signalingState, 'stable');
   assert.equal(pcsB[0].signalingState, 'stable');
 
@@ -442,8 +517,11 @@ test('WebRtcRoomEngine deterministic initial offer ownership prevents competing 
   const diagB = engineB.getDiagnosticsSnapshotSync().peers[0];
   assert.equal(diagA.role, 'initiator');
   assert.equal(diagA.initialNegotiationComplete, true);
+  assert.equal(diagA.audioSender.currentDirection, 'sendrecv');
   assert.equal(diagB.role, 'responder');
   assert.equal(diagB.initialNegotiationComplete, true);
+  assert.equal(diagB.audioSender.currentDirection, 'sendrecv');
+  assert.equal(diagB.videoSender.currentDirection, 'sendrecv');
 });
 
 test('WebRtcRoomEngine handles simultaneous renegotiation glare via rollback on polite peer', async () => {
@@ -617,6 +695,111 @@ test('WebRtcRoomEngine queues early ICE candidates until remoteDescription is se
   pcs[0].oniceconnectionstatechange?.();
   await new Promise((r) => setTimeout(r, 2100));
   assert.equal(pcs[0].iceRestartCalls, 1, 'Controlled ICE restart must run once after failure');
+
+  engine.dropAllPeers();
+});
+
+test('WebRtcRoomEngine exports non-fabricated per-peer diagnostics, parses RTP/candidate stats, and handles streamless ontrack', async () => {
+  const pcs: Array<MockRTCPeerConnection & { customStats?: Map<string, Record<string, unknown>> }> = [];
+  const emittedStreams: Array<{ targetKey: string; stream: MediaStream | null }> = [];
+
+  const localAudio = new MockMediaTrack('audio');
+  const localVideo = new MockMediaTrack('video');
+  const localStream = new MockMediaStream([localAudio, localVideo]) as unknown as MediaStream;
+
+  const engine = new WebRtcRoomEngine({
+    createPeerConnection: () => {
+      const pc = new MockRTCPeerConnection() as MockRTCPeerConnection & {
+        customStats?: Map<string, Record<string, unknown>>;
+      };
+      pc.getStats = async () => pc.customStats ?? new Map();
+      pcs.push(pc);
+      return pc as unknown as RTCPeerConnection;
+    },
+    createMediaStream: (tr) => new MockMediaStream(tr as unknown as MockMediaTrack[]) as unknown as MediaStream,
+    sendWsSignal: () => true,
+    onRemoteStreamChange: (targetKey, stream) => emittedStreams.push({ targetKey, stream }),
+  });
+
+  engine.setIdentity('u_1', null);
+  engine.setWsConnected(true);
+  engine.setStreams(localStream, null);
+  engine.syncPeers([{ participantKey: 'u_2', breakoutRoomId: null, status: 'joined', isOnline: true }], true);
+
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(pcs.length, 1);
+
+  // First sample with empty stats must return null (not fabricated 0s) for RTT, loss, and bitrates
+  const firstDiag = await engine.collectDiagnostics();
+  assert.equal(firstDiag.peerCount, 1);
+  assert.equal(firstDiag.peers.length, 1);
+  assert.equal(firstDiag.avgRttMs, null);
+  assert.equal(firstDiag.maxLossPct, null);
+  assert.equal(firstDiag.totalDownKbps, null);
+
+  const p0 = firstDiag.peers[0];
+  assert.equal(p0.participantId, toPrivacySafePeerId('u_2'));
+  assert.equal(p0.localDescription.present, true);
+  assert.equal(p0.localDescription.type, 'offer');
+  assert.equal(p0.remoteDescription.present, false);
+  assert.equal(p0.audioSender.trackState, 'live');
+  assert.equal(p0.videoSender.trackState, 'live');
+  assert.equal(p0.stats?.rttMs, null);
+  assert.equal(p0.stats?.audioInPackets, null);
+  assert.equal(p0.stats?.selectedCandidatePair, null);
+
+  // Simulate streamless ontrack (no streams array)
+  const remoteAudio = new MockMediaTrack('audio') as unknown as MediaStreamTrack;
+  pcs[0].ontrack?.({ track: remoteAudio });
+  const latestRemote = emittedStreams[emittedStreams.length - 1];
+  assert.equal(latestRemote?.targetKey, 'u_2');
+  assert.equal(latestRemote?.stream?.getAudioTracks().length, 1);
+
+  // Provide real RTP + transport selectedCandidatePair stats across two samples to verify bitrate calculation
+  const makeStats = (aInBytes: number, vInBytes: number, aOutBytes: number, vOutBytes: number) =>
+    new Map<string, Record<string, unknown>>([
+      ['t1', { id: 't1', type: 'transport', selectedCandidatePairId: 'cp1' }],
+      ['lc1', { id: 'lc1', type: 'local-candidate', candidateType: 'relay', protocol: 'udp', networkType: 'wifi' }],
+      ['rc1', { id: 'rc1', type: 'remote-candidate', candidateType: 'srflx', protocol: 'udp' }],
+      [
+        'cp1',
+        {
+          id: 'cp1',
+          type: 'candidate-pair',
+          state: 'succeeded',
+          nominated: true,
+          selected: true,
+          localCandidateId: 'lc1',
+          remoteCandidateId: 'rc1',
+          currentRoundTripTime: 0.042,
+        },
+      ],
+      ['ia1', { id: 'ia1', type: 'inbound-rtp', kind: 'audio', packetsReceived: 100, packetsLost: 1, bytesReceived: aInBytes, audioLevel: 0.1 }],
+      ['iv1', { id: 'iv1', type: 'inbound-rtp', kind: 'video', packetsReceived: 300, packetsLost: 3, bytesReceived: vInBytes, framesDecoded: 60, frameWidth: 640, frameHeight: 480 }],
+      ['oa1', { id: 'oa1', type: 'outbound-rtp', kind: 'audio', packetsSent: 95, bytesSent: aOutBytes }],
+      ['ov1', { id: 'ov1', type: 'outbound-rtp', kind: 'video', packetsSent: 280, bytesSent: vOutBytes, framesEncoded: 58 }],
+    ]);
+
+  pcs[0].customStats = makeStats(10_000, 100_000, 9_000, 90_000);
+  await engine.collectDiagnostics();
+  await new Promise((r) => setTimeout(r, 80));
+  pcs[0].customStats = makeStats(18_000, 180_000, 15_000, 150_000);
+  const measuredDiag = await engine.collectDiagnostics();
+
+  const mPeer = measuredDiag.peers[0];
+  assert.equal(measuredDiag.avgRttMs, 42);
+  assert.equal(mPeer.stats?.rttMs, 42);
+  assert.equal(mPeer.stats?.localCandidateType, 'relay');
+  assert.equal(mPeer.stats?.remoteCandidateType, 'srflx');
+  assert.equal(mPeer.stats?.usingTurnRelay, true);
+  assert.equal(mPeer.stats?.selectedCandidatePair?.available, true);
+  assert.equal(mPeer.stats?.videoResolution, '640x480');
+  assert.equal(mPeer.stats?.videoFramesDecoded, 60);
+  assert.ok((mPeer.stats?.audioInKbps ?? 0) > 0);
+  assert.ok((mPeer.stats?.videoInKbps ?? 0) > 0);
+  assert.ok((mPeer.stats?.audioOutKbps ?? 0) > 0);
+  assert.ok((mPeer.stats?.videoOutKbps ?? 0) > 0);
+  assert.equal(mPeer.stats?.packetLossPct, 1);
 
   engine.dropAllPeers();
 });

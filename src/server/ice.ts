@@ -140,6 +140,10 @@ export function getIceConfiguration(participantKey: string): IceConfigurationPay
           if (typeof obj['credential'] === 'string' && obj['credential']) {
             entry.credential = obj['credential'];
           }
+          const hasTurnUrl = rawUrls.some((u) => /^turns?:/i.test(u));
+          if (hasTurnUrl && (!entry.username || !entry.credential)) {
+            warnings.push('One or more TURN entries in ICE_SERVERS_JSON are missing username or credential.');
+          }
           sanitized.push(entry);
         }
 
@@ -170,10 +174,7 @@ export function getIceConfiguration(participantKey: string): IceConfigurationPay
   ];
 
   const rawTurnUrls = splitList(process.env['TURN_URLS'] || process.env['TURN_SERVER_URLS']);
-  const validTurnUrls = rawTurnUrls.filter((u) => {
-    const ok = /^turns?:[^\s]+$/i.test(u);
-    return ok;
-  });
+  const validTurnUrls = rawTurnUrls.filter((u) => /^turns?:[^\s]+$/i.test(u));
 
   if (rawTurnUrls.length > 0 && validTurnUrls.length === 0) {
     warnings.push('TURN_URLS contains no valid turn: or turns: URIs.');
@@ -191,7 +192,10 @@ export function getIceConfiguration(participantKey: string): IceConfigurationPay
 
     if (secret) {
       // coturn `use-auth-secret` REST mechanism: HMAC-SHA1(secret, "<unix-expiry>:<user-id>")
-      const ttlSeconds = 12 * 3600;
+      const parsedTtl = Number(process.env['TURN_TTL_SECONDS']);
+      const ttlSeconds = Number.isFinite(parsedTtl)
+        ? Math.max(60, Math.min(86_400, Math.trunc(parsedTtl)))
+        : 12 * 3600;
       const expiry = Math.floor(Date.now() / 1000) + ttlSeconds;
       const safeKey = participantKey.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64) || 'peer';
       const username = `${expiry}:${safeKey}`;
