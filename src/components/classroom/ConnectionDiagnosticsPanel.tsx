@@ -768,17 +768,26 @@ export const ConnectionDiagnosticsPanel: React.FC<ConnectionDiagnosticsPanelProp
         networkSummary: freshDiagnostics
           ? {
               peerCount: freshDiagnostics.peerCount,
+              activePeerConnectionCount: freshDiagnostics.activePeerConnectionCount,
+              totalCreatedPeerConnections: freshDiagnostics.totalCreatedPeerConnections,
+              totalClosedPeerConnections: freshDiagnostics.totalClosedPeerConnections,
+              invalidatedSessionCount: freshDiagnostics.invalidatedSessionCount,
+              reconnectionCount: freshDiagnostics.reconnectionCount,
+              localRoomSessionId: freshDiagnostics.localRoomSessionId || null,
               totalDownKbps: freshDiagnostics.totalDownKbps,
               avgRttMs: freshDiagnostics.avgRttMs,
               maxLossPct: freshDiagnostics.maxLossPct,
             }
           : null,
+        lifecycleEvents: freshDiagnostics?.lifecycleEvents ?? [],
         peers: (freshDiagnostics?.peers ?? []).map((p) => {
           const audioTel = remoteAudioTelemetry[p.targetKey] ?? null;
           const videoTel = remoteVideoTelemetry[p.targetKey] ?? null;
           return {
             participantId: p.participantId,
             generation: p.generation,
+            remoteRoomSessionId: p.remoteRoomSessionId,
+            remotePcGen: p.remotePcGen,
             role: p.role,
             polite: p.polite,
             signalingState: p.signalingState,
@@ -1060,6 +1069,13 @@ export const ConnectionDiagnosticsPanel: React.FC<ConnectionDiagnosticsPanelProp
               {isFa ? 'صف ارسال:' : 'Outbound queue:'} {webrtcDiagnostics?.outboundQueueLength ?? 0} ·{' '}
               {isFa ? 'در انتظار تأیید:' : 'Pending ACK:'} {webrtcDiagnostics?.pendingAckCount ?? 0}
             </div>
+            {webrtcDiagnostics && (
+              <div className="text-[10px] font-mono-tabular text-[var(--vr-muted)]">
+                PCs active/created/closed: {webrtcDiagnostics.activePeerConnectionCount}/
+                {webrtcDiagnostics.totalCreatedPeerConnections}/{webrtcDiagnostics.totalClosedPeerConnections} · Reconnects:{' '}
+                {webrtcDiagnostics.reconnectionCount}
+              </div>
+            )}
           </Card>
 
           <Card padding="sm" className="space-y-1.5 text-xs">
@@ -1193,7 +1209,8 @@ export const ConnectionDiagnosticsPanel: React.FC<ConnectionDiagnosticsPanelProp
                         )}
                         <span className="font-semibold truncate">{displayLabel}</span>
                         <span className="text-[11px] text-[var(--vr-muted)] font-mono-tabular">
-                          ({peer.role} · gen#{peer.generation})
+                          ({peer.role} · gen#{peer.generation}
+                          {peer.remotePcGen > 0 ? `/r#${peer.remotePcGen}` : ''})
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">

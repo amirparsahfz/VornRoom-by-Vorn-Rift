@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -18,6 +19,7 @@ import { DISCONNECT_GRACE_MS, type PdfFitMode, type PresenterDocumentView } from
 interface LiveClient {
   ws: WebSocket;
   token: RoomTokenPayload;
+  roomSessionId: string;
   connGen: number;
   audioEnabled: boolean;
   videoEnabled: boolean;
@@ -31,6 +33,8 @@ interface LiveClient {
 interface RemotePresenceEntry {
   isOnline: boolean;
   connectionStatus?: 'connected' | 'reconnecting';
+  roomSessionId?: string;
+  connGen?: number;
   audioEnabled: boolean;
   videoEnabled: boolean;
   screenSharing: boolean;
@@ -40,6 +44,7 @@ interface RemotePresenceEntry {
 interface GraceTimerEntry {
   timer: ReturnType<typeof setTimeout>;
   connGen: number;
+  roomSessionId: string;
   sessionId: string;
   participantId: string;
   participantKey: string;
@@ -51,8 +56,24 @@ let nextConnGen = 1;
 const roomClients = new Map<string, Map<string, LiveClient>>();
 const remotePresence = new Map<string, Map<string, RemotePresenceEntry>>();
 const graceTimers = new Map<string, GraceTimerEntry>();
+const latestRoomSessions = new Map<string, Map<string, string>>();
 const roomPresentationViews = new Map<string, PresenterDocumentView | null>();
 const roomViewPersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function registerActiveRoomSession(sessionId: string, participantKey: string, roomSessionId: string): void {
+  let map = latestRoomSessions.get(sessionId);
+  if (!map) {
+    map = new Map();
+    latestRoomSessions.set(sessionId, map);
+  }
+  map.set(participantKey, roomSessionId);
+  // A fresh /join supersedes any stale disconnect grace timer for the old session.
+  clearGraceTimer(sessionId, participantKey);
+}
+
+export function getLatestActiveRoomSession(sessionId: string, participantKey: string): string | undefined {
+  return latestRoomSessions.get(sessionId)?.get(participantKey);
+}
 
 function graceKeyFor(sessionId: string, participantKey: string): string {
   return `${sessionId}:${participantKey}`;
@@ -305,6 +326,7 @@ function closeAllRoomSocketsLocal(sessionId: string) {
     roomClients.delete(sessionId);
   }
   remotePresence.delete(sessionId);
+  latestRoomSessions.delete(sessionId);
   clearPendingViewPersist(sessionId);
   roomPresentationViews.delete(sessionId);
 }
@@ -323,21 +345,41 @@ export async function finalizeExplicitLeave(
   sessionId: string,
   participantId: string,
   participantKey: string,
+  expectedRoomSessionId?: string,
+  expectedConnGen?: number,
 ): Promise<void> {
-  clearGraceTimer(sessionId, participantKey);
+  // Compare-and-delete guard: never let a delayed /leave or closing old socket terminate a newer /join.
+  if (expectedRoomSessionId) {
+    const latestSession = latestRoomSessions.get(sessionId)?.get(participantKey);
+    if (latestSession && latestSession !== expectedRoomSessionId) {
+      return;
+    }
+  }
 
   const peers = roomClients.get(sessionId);
   const activeClient = peers?.get(participantKey);
   if (activeClient) {
+    if (expectedConnGen !== undefined && activeClient.connGen !== expectedConnGen) {
+      return;
+    }
+    if (expectedRoomSessionId && activeClient.roomSessionId !== expectedRoomSessionId) {
+      return;
+    }
     activeClient.explicitLeave = true;
     peers?.delete(participantKey);
-    if (activeClient.ws.readyState === WebSocket.OPEN) {
+    if (activeClient.ws.readyState === WebSocket.OPEN || activeClient.ws.readyState === WebSocket.CONNECTING) {
       try {
         activeClient.ws.close(4000, 'Left room');
       } catch {
         // already closing
       }
     }
+  }
+
+  clearGraceTimer(sessionId, participantKey);
+  const sessionMap = latestRoomSessions.get(sessionId);
+  if (sessionMap && (!expectedRoomSessionId || sessionMap.get(participantKey) === expectedRoomSessionId)) {
+    sessionMap.delete(participantKey);
   }
 
   remotePresence.get(sessionId)?.delete(participantKey);
@@ -384,6 +426,8 @@ export async function finalizeExplicitLeave(
 
   broadcastToRoom(sessionId, 'peer:left', {
     participantKey,
+    roomSessionId: expectedRoomSessionId ?? activeClient?.roomSessionId,
+    connGen: expectedConnGen ?? activeClient?.connGen,
     reason: 'left',
   });
   broadcastToRoom(sessionId, 'participants:changed', {
@@ -402,6 +446,8 @@ export function getOnlineMediaStates(sessionId: string) {
     {
       isOnline: boolean;
       connectionStatus?: 'connected' | 'reconnecting';
+      roomSessionId?: string;
+      connGen?: number;
       audioEnabled: boolean;
       videoEnabled: boolean;
       screenSharing: boolean;
@@ -419,6 +465,8 @@ export function getOnlineMediaStates(sessionId: string) {
         map[key] = {
           isOnline: true,
           connectionStatus: 'connected',
+          ...(entry.roomSessionId ? { roomSessionId: entry.roomSessionId } : {}),
+          ...(entry.connGen !== undefined ? { connGen: entry.connGen } : {}),
           audioEnabled: entry.audioEnabled,
           videoEnabled: entry.videoEnabled,
           screenSharing: entry.screenSharing,
@@ -431,6 +479,8 @@ export function getOnlineMediaStates(sessionId: string) {
       map[entry.participantKey] = {
         isOnline: false,
         connectionStatus: 'reconnecting',
+        roomSessionId: entry.roomSessionId,
+        connGen: entry.connGen,
         audioEnabled: false,
         videoEnabled: false,
         screenSharing: false,
@@ -444,6 +494,8 @@ export function getOnlineMediaStates(sessionId: string) {
       map[key] = {
         isOnline: open,
         connectionStatus: open ? 'connected' : 'reconnecting',
+        roomSessionId: client.roomSessionId,
+        connGen: client.connGen,
         audioEnabled: client.audioEnabled,
         videoEnabled: client.videoEnabled,
         screenSharing: client.screenSharing,
@@ -592,6 +644,16 @@ export function attachWebSocketGateway(server: HttpServer) {
         return;
       }
 
+      const tokenSessionId = tokenPayload.roomSessionId || crypto.randomUUID();
+      const latestIssuedSession = getLatestActiveRoomSession(tokenPayload.sessionId, tokenPayload.participantKey);
+      if (tokenPayload.roomSessionId && latestIssuedSession && latestIssuedSession !== tokenPayload.roomSessionId) {
+        ws.close(4009, 'Superseded by newer room session');
+        return;
+      }
+      if (!latestIssuedSession) {
+        registerActiveRoomSession(tokenPayload.sessionId, tokenPayload.participantKey, tokenSessionId);
+      }
+
       if (!roomClients.has(tokenPayload.sessionId)) {
         roomClients.set(tokenPayload.sessionId, new Map());
       }
@@ -604,7 +666,7 @@ export function attachWebSocketGateway(server: HttpServer) {
       const prevClient = peers.get(tokenPayload.participantKey);
       if (prevClient && prevClient.ws !== ws) {
         prevClient.kickedOrReplaced = true;
-        if (prevClient.ws.readyState === WebSocket.OPEN) {
+        if (prevClient.ws.readyState === WebSocket.OPEN || prevClient.ws.readyState === WebSocket.CONNECTING) {
           prevClient.ws.close(4009, 'Replaced by newer tab');
         }
       }
@@ -613,6 +675,7 @@ export function attachWebSocketGateway(server: HttpServer) {
       const client: LiveClient = {
         ws,
         token: tokenPayload,
+        roomSessionId: tokenSessionId,
         connGen,
         audioEnabled: false,
         videoEnabled: false,
@@ -631,6 +694,8 @@ export function attachWebSocketGateway(server: HttpServer) {
         mediaState: {
           isOnline: true,
           connectionStatus: 'connected',
+          roomSessionId: client.roomSessionId,
+          connGen: client.connGen,
           audioEnabled: false,
           videoEnabled: false,
           screenSharing: false,
@@ -664,13 +729,21 @@ export function attachWebSocketGateway(server: HttpServer) {
       }
 
       // Tell everyone else a fresh socket (new tab, reconnect, new device) just arrived: any
-      // WebRTC connection they hold to this key belongs to the old page and must be rebuilt.
-      broadcastToRoom(
-        tokenPayload.sessionId,
-        'peer:joined',
-        { participantKey: tokenPayload.participantKey },
-        tokenPayload.participantKey,
-      );
+      // WebRTC connection they hold to this key belongs to the old session and must be rebuilt.
+      if (participantRow.status === 'joined') {
+        broadcastToRoom(
+          tokenPayload.sessionId,
+          'peer:joined',
+          {
+            participantKey: tokenPayload.participantKey,
+            roomSessionId: client.roomSessionId,
+            connGen: client.connGen,
+            status: participantRow.status,
+            breakoutRoomId: participantRow.breakoutRoomId ?? null,
+          },
+          tokenPayload.participantKey,
+        );
+      }
 
       broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
         participantKey: tokenPayload.participantKey,
@@ -707,6 +780,8 @@ export function attachWebSocketGateway(server: HttpServer) {
               tokenPayload.sessionId,
               tokenPayload.participantId,
               tokenPayload.participantKey,
+              client.roomSessionId,
+              client.connGen,
             );
             return;
           }
@@ -722,6 +797,8 @@ export function attachWebSocketGateway(server: HttpServer) {
               mediaState: {
                 isOnline: true,
                 connectionStatus: 'connected',
+                roomSessionId: client.roomSessionId,
+                connGen: client.connGen,
                 audioEnabled: client.audioEnabled,
                 videoEnabled: client.videoEnabled,
                 screenSharing: client.screenSharing,
@@ -786,9 +863,17 @@ export function attachWebSocketGateway(server: HttpServer) {
               return;
             }
 
+            const rawSignal = (payload['signal'] && typeof payload['signal'] === 'object'
+              ? { ...(payload['signal'] as Record<string, unknown>) }
+              : payload['signal']) as Record<string, unknown> | undefined;
+            if (rawSignal && !rawSignal['fromSessionId']) {
+              rawSignal['fromSessionId'] = client.roomSessionId;
+            }
             const delivered = sendToParticipant(tokenPayload.sessionId, targetKey, 'webrtc:signal', {
               fromKey: tokenPayload.participantKey,
-              signal: payload['signal'],
+              fromSessionId: client.roomSessionId,
+              fromConnGen: client.connGen,
+              signal: rawSignal ?? payload['signal'],
               ...(signalId ? { signalId } : {}),
             });
             if (signalId) {
@@ -1197,14 +1282,23 @@ export function attachWebSocketGateway(server: HttpServer) {
 
         const graceMs = getDisconnectGraceMs();
         const disconnectedGen = client.connGen;
+        const disconnectedSessionId = client.roomSessionId;
 
         const timer = setTimeout(async () => {
           const pending = graceTimers.get(gKey);
-          if (!pending || pending.connGen !== disconnectedGen) return;
+          if (!pending || pending.connGen !== disconnectedGen || pending.roomSessionId !== disconnectedSessionId) return;
           graceTimers.delete(gKey);
 
+          const latestSession = latestRoomSessions.get(tokenPayload.sessionId)?.get(tokenPayload.participantKey);
+          if (latestSession && latestSession !== disconnectedSessionId) {
+            return;
+          }
+
           const liveNow = roomClients.get(tokenPayload.sessionId)?.get(tokenPayload.participantKey);
-          if (liveNow && liveNow.ws.readyState === WebSocket.OPEN) {
+          if (liveNow && (liveNow.ws.readyState === WebSocket.OPEN || liveNow.ws.readyState === WebSocket.CONNECTING)) {
+            return;
+          }
+          if (remotePresence.get(tokenPayload.sessionId)?.get(tokenPayload.participantKey)?.isOnline) {
             return;
           }
 
@@ -1243,6 +1337,10 @@ export function attachWebSocketGateway(server: HttpServer) {
             console.error('Failed to close attendance segment on grace timeout:', err);
           }
 
+          const sMap = latestRoomSessions.get(tokenPayload.sessionId);
+          if (sMap && sMap.get(tokenPayload.participantKey) === disconnectedSessionId) {
+            sMap.delete(tokenPayload.participantKey);
+          }
           remotePresence.get(tokenPayload.sessionId)?.delete(tokenPayload.participantKey);
           signalingBus.publish({
             type: 'presence_remove',
@@ -1252,6 +1350,8 @@ export function attachWebSocketGateway(server: HttpServer) {
 
           broadcastToRoom(tokenPayload.sessionId, 'peer:left', {
             participantKey: tokenPayload.participantKey,
+            roomSessionId: disconnectedSessionId,
+            connGen: disconnectedGen,
             reason: 'grace_expired',
           });
           broadcastToRoom(tokenPayload.sessionId, 'participants:changed', {
@@ -1268,6 +1368,7 @@ export function attachWebSocketGateway(server: HttpServer) {
         graceTimers.set(gKey, {
           timer,
           connGen: disconnectedGen,
+          roomSessionId: disconnectedSessionId,
           sessionId: tokenPayload.sessionId,
           participantId: tokenPayload.participantId,
           participantKey: tokenPayload.participantKey,
@@ -1284,7 +1385,12 @@ export function attachWebSocketGateway(server: HttpServer) {
         broadcastToRoom(
           tokenPayload.sessionId,
           'peer:left',
-          { participantKey: tokenPayload.participantKey, reason: 'reconnecting' },
+          {
+            participantKey: tokenPayload.participantKey,
+            roomSessionId: disconnectedSessionId,
+            connGen: disconnectedGen,
+            reason: 'reconnecting',
+          },
           tokenPayload.participantKey,
         );
         broadcastToRoom(tokenPayload.sessionId, 'presence:update', {

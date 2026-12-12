@@ -23,6 +23,32 @@ export interface RoomRtcSignal {
   endOfCandidates?: boolean;
   pcGen?: number;
   signalId?: string;
+  fromSessionId?: string;
+  toSessionId?: string;
+}
+
+export type WebRtcLifecycleEventType =
+  | 'participant_join_requested'
+  | 'participant_join_confirmed'
+  | 'peer_session_created'
+  | 'old_peer_session_invalidated'
+  | 'peer_connection_created'
+  | 'sdp_negotiation_started'
+  | 'sdp_negotiation_completed'
+  | 'ice_connected'
+  | 'remote_media_received'
+  | 'participant_leave_started'
+  | 'participant_cleanup_completed'
+  | 'participant_reconnected';
+
+export interface WebRtcLifecycleEvent {
+  seq: number;
+  at: string;
+  type: WebRtcLifecycleEventType;
+  participantId?: string;
+  roomSessionId?: string;
+  pcGen?: number;
+  detail?: string;
 }
 
 export interface PeerTrackDiagnostics {
@@ -101,6 +127,8 @@ export interface PeerDiagnosticsSnapshot {
   targetKey: string;
   participantId: string;
   generation: number;
+  remoteRoomSessionId: string | null;
+  remotePcGen: number;
   role: 'initiator' | 'responder';
   polite: boolean;
   signalingState: RTCSignalingState | 'closed';
@@ -130,15 +158,22 @@ export interface PeerDiagnosticsSnapshot {
 
 export interface WebRtcEngineDiagnostics {
   myKey: string;
+  localRoomSessionId: string;
   wsConnected: boolean;
   outboundQueueLength: number;
   pendingAckCount: number;
   peerCount: number;
+  activePeerConnectionCount: number;
+  totalCreatedPeerConnections: number;
+  totalClosedPeerConnections: number;
+  invalidatedSessionCount: number;
+  reconnectionCount: number;
   totalDownKbps: number | null;
   avgRttMs: number | null;
   maxLossPct: number | null;
   speakingKey: string | null;
   peers: PeerDiagnosticsSnapshot[];
+  lifecycleEvents: WebRtcLifecycleEvent[];
 }
 
 export interface PeerParticipantTarget {
@@ -146,18 +181,24 @@ export interface PeerParticipantTarget {
   breakoutRoomId: string | null;
   status: string;
   isOnline?: boolean;
+  roomSessionId?: string;
+  connGen?: number;
 }
 
 interface PeerNegotiationState {
   generation: number;
+  remoteSessionId: string | null;
+  remoteConnGen: number;
+  remotePcGen: number;
   shouldInitiate: boolean;
   initialOfferStarted: boolean;
   initialNegotiationComplete: boolean;
+  iceConnectedRecorded: boolean;
   makingOffer: boolean;
   ignoreOffer: boolean;
   isSettingRemoteAnswerPending: boolean;
   polite: boolean;
-  queuedRemoteCandidates: Array<{ candidate: RTCIceCandidateInit | null; pcGen?: number }>;
+  queuedRemoteCandidates: Array<{ candidate: RTCIceCandidateInit | null; pcGen?: number; fromSessionId?: string }>;
   chain: Promise<void>;
   iceRestartAttempts: number;
   recreateAttempts: number;
@@ -208,6 +249,8 @@ export interface WebRtcEngineCallbacks {
 const MAX_OUTBOUND_QUEUE = 200;
 const MAX_PENDING_ACKS = 120;
 const MAX_SEEN_SIGNALS_PER_PEER = 300;
+const MAX_INVALIDATED_SESSIONS_PER_PEER = 25;
+const MAX_LIFECYCLE_EVENTS = 150;
 const MAX_ICE_RESTART_ATTEMPTS = 2;
 const MAX_RECREATE_ATTEMPTS = 3;
 const DISCONNECTED_GRACE_MS = 4000;
@@ -318,6 +361,7 @@ export class WebRtcRoomEngine {
   private readonly createStream: (tracks?: MediaStreamTrack[]) => MediaStream;
 
   private myKey = '';
+  private localRoomSessionId = '';
   private myBreakoutRoomId: string | null = null;
   private wsOpen = false;
   private iceServers: RTCIceServer[] = [];
@@ -327,11 +371,19 @@ export class WebRtcRoomEngine {
 
   private peers = new Map<string, ManagedPeerEntry>();
   private generationCounters = new Map<string, number>();
+  private knownRemoteSessions = new Map<string, { roomSessionId: string; connGen: number }>();
+  private invalidatedRemoteSessions = new Map<string, string[]>();
   private encodedAttachedSenders = new WeakSet<RTCRtpSender>();
   private outboundQueue: OutboundSignalEntry[] = [];
   private pendingAck = new Map<string, OutboundSignalEntry>();
   private seenInboundSignals = new Map<string, string[]>();
+  private lifecycleEvents: WebRtcLifecycleEvent[] = [];
+  private lifecycleSeq = 0;
   private signalSeq = 0;
+  private totalCreatedPeerConnections = 0;
+  private totalClosedPeerConnections = 0;
+  private invalidatedSessionCount = 0;
+  private reconnectionCount = 0;
   private videoBitrateKbps = 1000;
 
   constructor(callbacks: WebRtcEngineCallbacks) {
@@ -346,6 +398,56 @@ export class WebRtcRoomEngine {
     this.myBreakoutRoomId = breakoutRoomId;
     if (breakoutChanged) {
       this.dropAllPeers();
+    }
+  }
+
+  public setLocalRoomSessionId(roomSessionId: string): void {
+    if (this.localRoomSessionId === roomSessionId) return;
+    if (this.localRoomSessionId) {
+      this.invalidatedSessionCount += 1;
+      this.recordLifecycleEvent('old_peer_session_invalidated', {
+        roomSessionId: this.localRoomSessionId,
+        detail: 'local_room_session_replaced',
+      });
+      this.dropAllPeers();
+      this.knownRemoteSessions.clear();
+      this.invalidatedRemoteSessions.clear();
+      this.seenInboundSignals.clear();
+      this.generationCounters.clear();
+    }
+    this.localRoomSessionId = roomSessionId;
+    if (roomSessionId) {
+      this.recordLifecycleEvent('peer_session_created', {
+        roomSessionId,
+        detail: 'local_room_session_active',
+      });
+    }
+    this.emitDiagnosticsSnapshot();
+  }
+
+  public getLocalRoomSessionId(): string {
+    return this.localRoomSessionId;
+  }
+
+  public recordLifecycleEvent(
+    type: WebRtcLifecycleEventType,
+    info?: { targetKey?: string; roomSessionId?: string; pcGen?: number; detail?: string },
+  ): void {
+    if (type === 'participant_reconnected') {
+      this.reconnectionCount += 1;
+    }
+    const event: WebRtcLifecycleEvent = {
+      seq: ++this.lifecycleSeq,
+      at: new Date().toISOString(),
+      type,
+      ...(info?.targetKey ? { participantId: toPrivacySafePeerId(info.targetKey) } : {}),
+      ...(info?.roomSessionId ? { roomSessionId: info.roomSessionId } : {}),
+      ...(info?.pcGen !== undefined ? { pcGen: info.pcGen } : {}),
+      ...(info?.detail ? { detail: info.detail } : {}),
+    };
+    this.lifecycleEvents.push(event);
+    if (this.lifecycleEvents.length > MAX_LIFECYCLE_EVENTS) {
+      this.lifecycleEvents.shift();
     }
   }
 
@@ -399,32 +501,125 @@ export class WebRtcRoomEngine {
     }
     if (reason === 'breakout_mismatch' || reason === 'peer_offline' || reason === 'not_joined') {
       this.purgeSignalsForPeer(targetKey);
-      if (reason === 'breakout_mismatch') {
+      if (reason === 'breakout_mismatch' || !entry?.state.initialNegotiationComplete) {
         this.dropPeer(targetKey);
       }
     }
     this.emitDiagnosticsSnapshot();
   }
 
-  public handlePeerLeft(targetKey: string): void {
+  public handlePeerLeft(
+    targetKey: string,
+    remoteRoomSessionId?: string,
+    remoteConnGen?: number,
+    reason?: string,
+  ): void {
     if (!targetKey) return;
+    const existing = this.peers.get(targetKey);
+    const known = this.knownRemoteSessions.get(targetKey);
+
+    // Compare-and-delete guard: ignore delayed peer:left from an older roomSessionId or connGen.
+    if (remoteRoomSessionId) {
+      const currentSessionId = existing?.state.remoteSessionId ?? known?.roomSessionId ?? '';
+      if (currentSessionId && currentSessionId !== remoteRoomSessionId) {
+        return;
+      }
+      if (typeof remoteConnGen === 'number') {
+        const currentConnGen = existing?.state.remoteConnGen || known?.connGen || 0;
+        if (currentConnGen > remoteConnGen && (!currentSessionId || currentSessionId === remoteRoomSessionId)) {
+          return;
+        }
+      }
+      if (reason && reason !== 'reconnecting') {
+        this.markRemoteSessionInvalidated(targetKey, remoteRoomSessionId);
+      }
+    }
+
+    if (reason !== 'reconnecting') {
+      this.knownRemoteSessions.delete(targetKey);
+    }
+
+    if (existing) {
+      this.invalidatedSessionCount += 1;
+      this.recordLifecycleEvent('old_peer_session_invalidated', {
+        targetKey,
+        roomSessionId: remoteRoomSessionId ?? existing.state.remoteSessionId ?? undefined,
+        pcGen: existing.state.generation,
+        detail: reason || 'peer_left',
+      });
+    }
+
     this.dropPeer(targetKey);
     this.emitDiagnosticsSnapshot();
   }
 
-  public handlePeerJoined(targetKey: string): void {
+  public handlePeerJoined(targetKey: string, remoteRoomSessionId?: string, remoteConnGen?: number): void {
     if (!targetKey || !this.myKey || targetKey === this.myKey) return;
+    if (remoteRoomSessionId && this.isRemoteSessionInvalidated(targetKey, remoteRoomSessionId)) {
+      return;
+    }
+
     const existing = this.peers.get(targetKey);
+    const prevKnown = this.knownRemoteSessions.get(targetKey);
+
+    if (remoteRoomSessionId) {
+      this.knownRemoteSessions.set(targetKey, {
+        roomSessionId: remoteRoomSessionId,
+        connGen: remoteConnGen ?? prevKnown?.connGen ?? 0,
+      });
+    }
+
     if (existing) {
-      // Peer refreshed tab/rejoined cleanly; drop old PC so fresh negotiation proceeds without stale ICE state.
-      this.dropPeer(targetKey);
+      const sessionChanged = Boolean(
+        remoteRoomSessionId &&
+          ((existing.state.remoteSessionId && existing.state.remoteSessionId !== remoteRoomSessionId) ||
+            (prevKnown?.roomSessionId && prevKnown.roomSessionId !== remoteRoomSessionId)),
+      );
+      const connGenIncreased = Boolean(
+        typeof remoteConnGen === 'number' &&
+          remoteConnGen > existing.state.remoteConnGen,
+      );
+      const shouldDropExisting =
+        !remoteRoomSessionId ||
+        sessionChanged ||
+        connGenIncreased ||
+        existing.state.initialNegotiationComplete ||
+        existing.state.remotePcGen > 0 ||
+        Boolean(existing.state.lastError?.includes('Signal rejected')) ||
+        existing.pc.connectionState === 'closed' ||
+        existing.pc.connectionState === 'failed';
+
+      if (shouldDropExisting) {
+        if (existing.state.remoteSessionId && remoteRoomSessionId && existing.state.remoteSessionId !== remoteRoomSessionId) {
+          this.markRemoteSessionInvalidated(targetKey, existing.state.remoteSessionId);
+        }
+        this.invalidatedSessionCount += 1;
+        this.recordLifecycleEvent('old_peer_session_invalidated', {
+          targetKey,
+          roomSessionId: existing.state.remoteSessionId ?? prevKnown?.roomSessionId ?? undefined,
+          pcGen: existing.state.generation,
+          detail: sessionChanged ? 'peer_rejoined_new_session' : 'peer_reconnected',
+        });
+        this.dropPeer(targetKey);
+      } else if (remoteRoomSessionId) {
+        existing.state.remoteSessionId = remoteRoomSessionId;
+        if (typeof remoteConnGen === 'number') existing.state.remoteConnGen = remoteConnGen;
+      }
+    }
+
+    if (remoteRoomSessionId && (!prevKnown || prevKnown.roomSessionId !== remoteRoomSessionId)) {
+      this.recordLifecycleEvent('peer_session_created', {
+        targetKey,
+        roomSessionId: remoteRoomSessionId,
+        detail: 'remote_peer_joined',
+      });
     }
   }
 
   public syncPeers(targets: PeerParticipantTarget[], ready: boolean): void {
     if (!ready || !this.myKey || !this.wsOpen) return;
 
-    const validOnlineKeys = new Set<string>();
+    const validOnlineTargets = new Map<string, PeerParticipantTarget>();
     for (const target of targets) {
       if (
         target.status === 'joined' &&
@@ -433,22 +628,56 @@ export class WebRtcRoomEngine {
         target.participantKey !== this.myKey &&
         (target.breakoutRoomId ?? null) === (this.myBreakoutRoomId ?? null)
       ) {
-        validOnlineKeys.add(target.participantKey);
+        if (target.roomSessionId && this.isRemoteSessionInvalidated(target.participantKey, target.roomSessionId)) {
+          continue;
+        }
+        validOnlineTargets.set(target.participantKey, target);
       }
     }
 
     for (const existingKey of Array.from(this.peers.keys())) {
-      if (!validOnlineKeys.has(existingKey)) {
+      const target = validOnlineTargets.get(existingKey);
+      if (!target) {
+        this.dropPeer(existingKey);
+        continue;
+      }
+      const existing = this.peers.get(existingKey);
+      if (
+        existing &&
+        target.roomSessionId &&
+        existing.state.remoteSessionId &&
+        existing.state.remoteSessionId !== target.roomSessionId
+      ) {
+        this.markRemoteSessionInvalidated(existingKey, existing.state.remoteSessionId);
+        this.invalidatedSessionCount += 1;
+        this.recordLifecycleEvent('old_peer_session_invalidated', {
+          targetKey: existingKey,
+          roomSessionId: existing.state.remoteSessionId,
+          pcGen: existing.state.generation,
+          detail: 'syncPeers_session_mismatch',
+        });
         this.dropPeer(existingKey);
       }
     }
 
-    for (const key of validOnlineKeys) {
+    for (const [key, target] of validOnlineTargets.entries()) {
+      if (target.roomSessionId) {
+        const prevKnown = this.knownRemoteSessions.get(key);
+        if (!prevKnown || prevKnown.roomSessionId !== target.roomSessionId || (target.connGen ?? 0) > prevKnown.connGen) {
+          this.knownRemoteSessions.set(key, {
+            roomSessionId: target.roomSessionId,
+            connGen: target.connGen ?? prevKnown?.connGen ?? 0,
+          });
+        }
+      }
       // Deterministic initial offer ownership: strictly smaller key initiates.
       if (this.myKey < key) {
         const existing = this.peers.get(key);
         if (!existing || existing.pc.connectionState === 'closed') {
-          this.createOrGetPeer(key);
+          this.createOrGetPeer(key, {
+            remoteSessionId: target.roomSessionId ?? this.knownRemoteSessions.get(key)?.roomSessionId ?? null,
+            remoteConnGen: target.connGen ?? this.knownRemoteSessions.get(key)?.connGen ?? 0,
+          });
         }
       }
     }
@@ -524,34 +753,110 @@ export class WebRtcRoomEngine {
   public handleRemoteSignal(fromKey: string, signal: RoomRtcSignal): void {
     if (!fromKey || !this.myKey || fromKey === this.myKey) return;
 
-    if (signal.signalId && this.hasSeenInboundSignal(fromKey, signal.signalId)) {
+    if (signal.toSessionId && this.localRoomSessionId && signal.toSessionId !== this.localRoomSessionId) {
+      // Addressed to a previous local roomSessionId of ours.
+      return;
+    }
+
+    if (signal.fromSessionId && this.isRemoteSessionInvalidated(fromKey, signal.fromSessionId)) {
+      // Stale signal from an invalidated remote roomSessionId.
+      return;
+    }
+
+    const dedupKey = `${fromKey}::${signal.fromSessionId ?? ''}`;
+    if (signal.signalId && this.hasSeenInboundSignal(dedupKey, signal.signalId)) {
       return;
     }
 
     let existing = this.peers.get(fromKey);
-    if (
+    if (existing && signal.fromSessionId) {
+      const known = this.knownRemoteSessions.get(fromKey);
+      if (existing.state.remoteSessionId && existing.state.remoteSessionId !== signal.fromSessionId) {
+        this.markRemoteSessionInvalidated(fromKey, existing.state.remoteSessionId);
+        this.invalidatedSessionCount += 1;
+        this.recordLifecycleEvent('old_peer_session_invalidated', {
+          targetKey: fromKey,
+          roomSessionId: existing.state.remoteSessionId,
+          pcGen: existing.state.generation,
+          detail: 'remote_session_id_changed_on_signal',
+        });
+        this.dropPeer(fromKey);
+        existing = undefined;
+      } else if (
+        !existing.state.remoteSessionId &&
+        known?.roomSessionId &&
+        known.roomSessionId !== signal.fromSessionId &&
+        existing.state.initialNegotiationComplete
+      ) {
+        this.markRemoteSessionInvalidated(fromKey, known.roomSessionId);
+        this.invalidatedSessionCount += 1;
+        this.dropPeer(fromKey);
+        existing = undefined;
+      }
+    }
+
+    if (existing && typeof signal.pcGen === 'number') {
+      // Compare remote pcGen strictly against remotePcGen (NOT local state.generation, which increments locally
+      // across rejoins while a newly rejoined remote client resets its local pcGen back to 1).
+      if (existing.state.remotePcGen > 0 && signal.pcGen < existing.state.remotePcGen) {
+        return;
+      }
+      if (
+        signal.type === 'sdp' &&
+        signal.description?.type === 'offer' &&
+        (existing.pc.connectionState === 'failed' ||
+          existing.pc.connectionState === 'closed' ||
+          existing.pc.signalingState === 'closed' ||
+          (existing.state.remotePcGen > 0 && signal.pcGen > existing.state.remotePcGen))
+      ) {
+        this.dropPeer(fromKey);
+        existing = undefined;
+      }
+    } else if (
       existing &&
       signal.type === 'sdp' &&
       signal.description?.type === 'offer' &&
       (existing.pc.connectionState === 'failed' ||
         existing.pc.connectionState === 'closed' ||
-        existing.pc.signalingState === 'closed' ||
-        (typeof signal.pcGen === 'number' && signal.pcGen > existing.state.generation))
+        existing.pc.signalingState === 'closed')
     ) {
       this.dropPeer(fromKey);
       existing = undefined;
+    }
+
+    const knownSession = this.knownRemoteSessions.get(fromKey);
+    const resolvedRemoteSessionId = signal.fromSessionId ?? knownSession?.roomSessionId ?? null;
+    if (signal.fromSessionId && (!knownSession || knownSession.roomSessionId !== signal.fromSessionId)) {
+      this.knownRemoteSessions.set(fromKey, {
+        roomSessionId: signal.fromSessionId,
+        connGen: knownSession?.connGen ?? 0,
+      });
+    }
+
+    if (!existing && signal.type === 'candidate' && this.myKey < fromKey) {
+      // Orphaned ICE candidate for an already-closed initiator PeerConnection.
+      return;
     }
 
     const entry =
       existing ??
       this.createOrGetPeer(fromKey, {
         deferTransceivers: signal.type === 'sdp' && signal.description?.type === 'offer',
+        remoteSessionId: resolvedRemoteSessionId,
+        remoteConnGen: knownSession?.connGen ?? 0,
       });
     const { pc, state } = entry;
 
-    if (typeof signal.pcGen === 'number' && signal.pcGen < state.generation) {
-      // Stale signal from an earlier closed PeerConnection generation.
-      return;
+    if (signal.fromSessionId && !state.remoteSessionId) {
+      state.remoteSessionId = signal.fromSessionId;
+    }
+    if (typeof signal.pcGen === 'number') {
+      if (state.remotePcGen > 0 && signal.pcGen < state.remotePcGen) {
+        return;
+      }
+      if (signal.pcGen > state.remotePcGen) {
+        state.remotePcGen = signal.pcGen;
+      }
     }
 
     state.chain = state.chain
@@ -605,15 +910,31 @@ export class WebRtcRoomEngine {
               });
             }
             state.initialNegotiationComplete = true;
+            this.recordLifecycleEvent('sdp_negotiation_completed', {
+              targetKey: fromKey,
+              roomSessionId: state.remoteSessionId ?? undefined,
+              pcGen: state.generation,
+              detail: 'answer_sent',
+            });
           } else if (description.type === 'answer') {
             state.initialNegotiationComplete = true;
+            this.recordLifecycleEvent('sdp_negotiation_completed', {
+              targetKey: fromKey,
+              roomSessionId: state.remoteSessionId ?? undefined,
+              pcGen: state.generation,
+              detail: 'answer_applied',
+            });
           }
           state.lastError = null;
           this.emitDiagnosticsSnapshot();
         } else if (signal.type === 'candidate') {
           if (signal.endOfCandidates || signal.candidate === null) {
             if (!pc.remoteDescription) {
-              state.queuedRemoteCandidates.push({ candidate: null, pcGen: signal.pcGen });
+              state.queuedRemoteCandidates.push({
+                candidate: null,
+                pcGen: signal.pcGen,
+                fromSessionId: signal.fromSessionId,
+              });
             } else {
               try {
                 await pc.addIceCandidate(null);
@@ -625,7 +946,11 @@ export class WebRtcRoomEngine {
           }
           if (signal.candidate) {
             if (!pc.remoteDescription) {
-              state.queuedRemoteCandidates.push({ candidate: signal.candidate, pcGen: signal.pcGen });
+              state.queuedRemoteCandidates.push({
+                candidate: signal.candidate,
+                pcGen: signal.pcGen,
+                fromSessionId: signal.fromSessionId,
+              });
             } else {
               try {
                 await pc.addIceCandidate(signal.candidate);
@@ -665,9 +990,23 @@ export class WebRtcRoomEngine {
       } catch {
         // already closed
       }
+      for (const tr of entry.remoteTracks.values()) {
+        tr.onmute = null;
+        tr.onunmute = null;
+        tr.onended = null;
+      }
       entry.remoteTracks.clear();
+      entry.state.queuedRemoteCandidates = [];
       this.peers.delete(targetKey);
+      this.totalClosedPeerConnections += 1;
+      this.recordLifecycleEvent('participant_cleanup_completed', {
+        targetKey,
+        roomSessionId: entry.state.remoteSessionId ?? undefined,
+        pcGen: entry.state.generation,
+        detail: 'peer_connection_closed',
+      });
     }
+    this.clearInboundDedupForPeer(targetKey);
     this.purgeSignalsForPeer(targetKey);
     this.callbacks.onRemoteStreamChange(targetKey, null);
   }
@@ -718,17 +1057,26 @@ export class WebRtcRoomEngine {
       }),
     );
 
+    const activePeerConnectionCount = peerSnapshots.filter((p) => p.connectionState !== 'closed').length;
+
     const snapshot: WebRtcEngineDiagnostics = {
       myKey: this.myKey,
+      localRoomSessionId: this.localRoomSessionId,
       wsConnected: this.wsOpen,
       outboundQueueLength: this.outboundQueue.length,
       pendingAckCount: this.pendingAck.size,
       peerCount: peerSnapshots.length,
+      activePeerConnectionCount,
+      totalCreatedPeerConnections: this.totalCreatedPeerConnections,
+      totalClosedPeerConnections: this.totalClosedPeerConnections,
+      invalidatedSessionCount: this.invalidatedSessionCount,
+      reconnectionCount: this.reconnectionCount,
       totalDownKbps: hasAnyDownBitrate ? downKbpsTotal : null,
       avgRttMs: rttCount > 0 ? Math.round(rttSum / rttCount) : null,
       maxLossPct: maxLossPct !== null ? Math.round(maxLossPct * 10) / 10 : null,
       speakingKey,
       peers: peerSnapshots,
+      lifecycleEvents: [...this.lifecycleEvents],
     };
 
     this.callbacks.onPeerDiagnosticsUpdated?.(snapshot);
@@ -758,17 +1106,26 @@ export class WebRtcRoomEngine {
       }
     }
 
+    const activePeerConnectionCount = peers.filter((p) => p.connectionState !== 'closed').length;
+
     return {
       myKey: this.myKey,
+      localRoomSessionId: this.localRoomSessionId,
       wsConnected: this.wsOpen,
       outboundQueueLength: this.outboundQueue.length,
       pendingAckCount: this.pendingAck.size,
       peerCount: peers.length,
+      activePeerConnectionCount,
+      totalCreatedPeerConnections: this.totalCreatedPeerConnections,
+      totalClosedPeerConnections: this.totalClosedPeerConnections,
+      invalidatedSessionCount: this.invalidatedSessionCount,
+      reconnectionCount: this.reconnectionCount,
       totalDownKbps: hasAnyDownBitrate ? downKbpsTotal : null,
       avgRttMs: rttCount > 0 ? Math.round(rttSum / rttCount) : null,
       maxLossPct: maxLossPct !== null ? Math.round(maxLossPct * 10) / 10 : null,
       speakingKey: null,
       peers,
+      lifecycleEvents: [...this.lifecycleEvents],
     };
   }
 
@@ -817,10 +1174,16 @@ export class WebRtcRoomEngine {
 
   private createOrGetPeer(
     targetKey: string,
-    options?: { deferTransceivers?: boolean },
+    options?: { deferTransceivers?: boolean; remoteSessionId?: string | null; remoteConnGen?: number },
   ): ManagedPeerEntry {
     const existing = this.peers.get(targetKey);
     if (existing && existing.pc.connectionState !== 'closed' && existing.pc.signalingState !== 'closed') {
+      if (options?.remoteSessionId && !existing.state.remoteSessionId) {
+        existing.state.remoteSessionId = options.remoteSessionId;
+      }
+      if (options?.remoteConnGen && !existing.state.remoteConnGen) {
+        existing.state.remoteConnGen = options.remoteConnGen;
+      }
       return existing;
     }
 
@@ -833,13 +1196,22 @@ export class WebRtcRoomEngine {
       ...(useEncodedFrames ? { encodedInsertableStreams: true } : {}),
     };
     const pc = this.createPc(rtcConfig);
+    this.totalCreatedPeerConnections += 1;
 
     const shouldInitiate = Boolean(this.myKey && this.myKey < targetKey);
+    const known = this.knownRemoteSessions.get(targetKey);
+    const remoteSessionId = options?.remoteSessionId ?? known?.roomSessionId ?? null;
+    const remoteConnGen = options?.remoteConnGen ?? known?.connGen ?? 0;
+
     const state: PeerNegotiationState = {
       generation,
+      remoteSessionId,
+      remoteConnGen,
+      remotePcGen: 0,
       shouldInitiate,
       initialOfferStarted: false,
       initialNegotiationComplete: false,
+      iceConnectedRecorded: false,
       makingOffer: false,
       ignoreOffer: false,
       isSettingRemoteAnswerPending: false,
@@ -866,6 +1238,12 @@ export class WebRtcRoomEngine {
       stableResetTimer: null,
     };
     this.peers.set(targetKey, entry);
+    this.recordLifecycleEvent('peer_connection_created', {
+      targetKey,
+      roomSessionId: remoteSessionId ?? undefined,
+      pcGen: generation,
+      detail: shouldInitiate ? 'initiator' : 'responder',
+    });
 
     // Attach all RTCPeerConnection event handlers BEFORE creating transceivers so no event is ever missed.
     let offerQueued = false;
@@ -929,6 +1307,15 @@ export class WebRtcRoomEngine {
           entry.recoveryTimer = null;
         }
         state.lastError = null;
+        if (!state.iceConnectedRecorded) {
+          state.iceConnectedRecorded = true;
+          this.recordLifecycleEvent('ice_connected', {
+            targetKey,
+            roomSessionId: state.remoteSessionId ?? undefined,
+            pcGen: state.generation,
+            detail: iceState,
+          });
+        }
         this.scheduleStableReset(entry);
       } else if (iceState === 'disconnected') {
         if (!entry.disconnectTimer) {
@@ -955,6 +1342,15 @@ export class WebRtcRoomEngine {
       const connState = pc.connectionState;
       if (connState === 'connected') {
         state.lastError = null;
+        if (!state.iceConnectedRecorded) {
+          state.iceConnectedRecorded = true;
+          this.recordLifecycleEvent('ice_connected', {
+            targetKey,
+            roomSessionId: state.remoteSessionId ?? undefined,
+            pcGen: state.generation,
+            detail: 'pc_connected',
+          });
+        }
         this.scheduleStableReset(entry);
       } else if (connState === 'failed') {
         this.triggerRecovery(entry, 'connection_failed');
@@ -977,6 +1373,12 @@ export class WebRtcRoomEngine {
         }
       }
       entry.remoteTracks.set(midKey, track);
+      this.recordLifecycleEvent('remote_media_received', {
+        targetKey,
+        roomSessionId: state.remoteSessionId ?? undefined,
+        pcGen: state.generation,
+        detail: `${track.kind}:${track.readyState}`,
+      });
 
       const notifyStreamUpdate = () => {
         if (this.peers.get(targetKey) !== entry) return;
@@ -1064,6 +1466,12 @@ export class WebRtcRoomEngine {
           if (state.shouldInitiate && !state.initialOfferStarted) {
             state.initialOfferStarted = true;
           }
+          this.recordLifecycleEvent('sdp_negotiation_started', {
+            targetKey,
+            roomSessionId: state.remoteSessionId ?? undefined,
+            pcGen: state.generation,
+            detail: iceRestart ? 'ice_restart_offer' : 'offer',
+          });
           if (iceRestart && typeof pc.restartIce === 'function') {
             pc.restartIce();
           }
@@ -1096,7 +1504,8 @@ export class WebRtcRoomEngine {
     const { pc, state } = entry;
     const pending = state.queuedRemoteCandidates.splice(0);
     for (const item of pending) {
-      if (typeof item.pcGen === 'number' && item.pcGen < state.generation) continue;
+      if (item.fromSessionId && state.remoteSessionId && item.fromSessionId !== state.remoteSessionId) continue;
+      if (typeof item.pcGen === 'number' && state.remotePcGen > 0 && item.pcGen < state.remotePcGen) continue;
       if (item.candidate === null) {
         try {
           await pc.addIceCandidate(null);
@@ -1192,10 +1601,14 @@ export class WebRtcRoomEngine {
 
   private enqueueSignal(targetKey: string, pcGen: number, signal: RoomRtcSignal): void {
     const signalId = `${pcGen}-${++this.signalSeq}-${Math.random().toString(36).slice(2, 8)}`;
+    const peer = this.peers.get(targetKey);
+    const toSessionId = peer?.state.remoteSessionId ?? this.knownRemoteSessions.get(targetKey)?.roomSessionId;
     const enriched: RoomRtcSignal = {
       ...signal,
       pcGen,
       signalId,
+      ...(this.localRoomSessionId ? { fromSessionId: this.localRoomSessionId } : {}),
+      ...(toSessionId ? { toSessionId } : {}),
     };
     const item: OutboundSignalEntry = {
       signalId,
@@ -1281,11 +1694,40 @@ export class WebRtcRoomEngine {
     }
   }
 
-  private hasSeenInboundSignal(fromKey: string, signalId: string): boolean {
-    let list = this.seenInboundSignals.get(fromKey);
+  private markRemoteSessionInvalidated(targetKey: string, roomSessionId: string): void {
+    if (!roomSessionId) return;
+    let list = this.invalidatedRemoteSessions.get(targetKey);
     if (!list) {
       list = [];
-      this.seenInboundSignals.set(fromKey, list);
+      this.invalidatedRemoteSessions.set(targetKey, list);
+    }
+    if (!list.includes(roomSessionId)) {
+      list.push(roomSessionId);
+      if (list.length > MAX_INVALIDATED_SESSIONS_PER_PEER) {
+        list.shift();
+      }
+    }
+  }
+
+  private isRemoteSessionInvalidated(targetKey: string, roomSessionId: string): boolean {
+    const list = this.invalidatedRemoteSessions.get(targetKey);
+    return Boolean(list && list.includes(roomSessionId));
+  }
+
+  private clearInboundDedupForPeer(fromKey: string): void {
+    const prefix = `${fromKey}::`;
+    for (const key of Array.from(this.seenInboundSignals.keys())) {
+      if (key === fromKey || key.startsWith(prefix)) {
+        this.seenInboundSignals.delete(key);
+      }
+    }
+  }
+
+  private hasSeenInboundSignal(dedupKey: string, signalId: string): boolean {
+    let list = this.seenInboundSignals.get(dedupKey);
+    if (!list) {
+      list = [];
+      this.seenInboundSignals.set(dedupKey, list);
     }
     if (list.includes(signalId)) return true;
     list.push(signalId);
@@ -1548,6 +1990,8 @@ export class WebRtcRoomEngine {
       targetKey,
       participantId: toPrivacySafePeerId(targetKey),
       generation: state.generation,
+      remoteRoomSessionId: state.remoteSessionId,
+      remotePcGen: state.remotePcGen,
       role: state.shouldInitiate ? 'initiator' : 'responder',
       polite: state.polite,
       signalingState: pc.signalingState ?? 'closed',

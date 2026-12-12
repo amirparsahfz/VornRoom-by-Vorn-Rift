@@ -75,7 +75,16 @@ export const RemoteVideo: React.FC<RemoteVideoProps> = React.memo(
       };
     }, [participantKey, stream, diagnosticsActive, onVideoTelemetry]);
 
-    return <video ref={ref} autoPlay playsInline muted className="w-full h-full object-contain bg-[#120F17]" />;
+    return (
+      <video
+        ref={ref}
+        data-remote-video={participantKey}
+        autoPlay
+        playsInline
+        muted
+        className="w-full h-full object-contain bg-[#120F17]"
+      />
+    );
   },
 );
 
@@ -106,6 +115,7 @@ export const RemoteAudio: React.FC<RemoteAudioProps> = React.memo(
     useEffect(() => {
       const el = ref.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
       if (!el) return;
+      onElement(participantKey, el);
       if (el.srcObject !== stream) {
         el.srcObject = stream;
       }
@@ -195,6 +205,7 @@ export const RemoteAudio: React.FC<RemoteAudioProps> = React.memo(
           ref.current = el;
           onElement(participantKey, el);
         }}
+        data-remote-audio={participantKey}
         autoPlay
         className="hidden"
       />

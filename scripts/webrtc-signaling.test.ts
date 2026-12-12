@@ -1,13 +1,40 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import net from 'node:net';
 import test from 'node:test';
+import express from 'express';
 import WebSocket from 'ws';
+import { assertDatabaseReady } from '../src/db/index.ts';
 import { getIceConfiguration, getServerTurnDiagnostics } from '../src/server/ice.ts';
+import { registerRoutes } from '../src/server/routes.ts';
 import { SignalingBus, type BusEnvelope } from '../src/server/signalingBus.ts';
+import { attachWebSocketGateway, closeAllRoomSockets } from '../src/server/ws.ts';
 import { toPrivacySafePeerId, WebRtcRoomEngine, type RoomRtcSignal } from '../src/lib/webrtcManager.ts';
 
-const BASE_URL = 'http://127.0.0.1:3000';
-const WS_URL = 'ws://127.0.0.1:3000/ws';
+async function withEphemeralTestServer(
+  envOverrides: Record<string, string>,
+  fn: (baseUrl: string, wsUrl: string) => Promise<void>,
+): Promise<void> {
+  const prevEnv = { ...process.env };
+  Object.assign(process.env, { NODE_ENV: 'development', ...envOverrides });
+  await assertDatabaseReady();
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+  registerRoutes(app);
+  const server = http.createServer(app);
+  attachWebSocketGateway(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+  try {
+    await fn(baseUrl, wsUrl);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    process.env = prevEnv;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 1. TURN & ICE Configuration Tests (src/server/ice.ts)
@@ -804,6 +831,96 @@ test('WebRtcRoomEngine exports non-fabricated per-peer diagnostics, parses RTP/c
   engine.dropAllPeers();
 });
 
+test('Rejoin engine isolates local vs remote pcGen, blocks stale roomSessionId signals/leaves, and prevents PeerConnection leaks across 5+ cycles', async () => {
+  const pcsA: MockRTCPeerConnection[] = [];
+  const sentToB: Array<{ targetKey: string; signal: RoomRtcSignal; signalId: string }> = [];
+
+  const engineA = new WebRtcRoomEngine({
+    sendWsSignal: (targetKey, signal, signalId) => {
+      sentToB.push({ targetKey, signal, signalId });
+      return true;
+    },
+    onRemoteStreamChange: () => {},
+    createPeerConnection: () => {
+      const pc = new MockRTCPeerConnection();
+      pcsA.push(pc);
+      return pc as unknown as RTCPeerConnection;
+    },
+    createMediaStream: () => new MockMediaStream() as unknown as MediaStream,
+  });
+
+  engineA.setIdentity('a_host', null);
+  engineA.setLocalRoomSessionId('sess_a_1');
+  engineA.setIceServers([{ urls: 'stun:stun.example.com:3478' }]);
+  engineA.setStreams(
+    new MockMediaStream([new MockMediaTrack('audio'), new MockMediaTrack('video')]) as unknown as MediaStream,
+    null,
+  );
+  engineA.setWsConnected(true);
+
+  const bKey = 'b_student';
+
+  // Run 6 consecutive leave/rejoin cycles of B while A remains in the room (so A's local generation climbs 1..6,
+  // while B's fresh room entry starts remote pcGen=1 each time).
+  for (let cycle = 1; cycle <= 6; cycle += 1) {
+    const sessB = `sess_b_${cycle}`;
+    engineA.handlePeerJoined(bKey, sessB, cycle);
+    engineA.syncPeers(
+      [{ participantKey: bKey, breakoutRoomId: null, status: 'joined', isOnline: true, roomSessionId: sessB, connGen: cycle }],
+      true,
+    );
+    await new Promise((r) => setTimeout(r, 25));
+
+    const curPc = pcsA[pcsA.length - 1];
+    assert.ok(curPc, `Cycle ${cycle}: PeerConnection must be created`);
+    assert.equal(pcsA.slice(0, -1).every((pc) => pc.signalingState === 'closed'), true, `Cycle ${cycle}: All previous PCs must be closed`);
+
+    // Simulate A's outbound offer being answered by fresh B with remote pcGen = 1 (strictly less than A's local generation >= 2!)
+    engineA.handleRemoteSignal(bKey, {
+      type: 'sdp',
+      pcGen: 1,
+      fromSessionId: sessB,
+      description: { type: 'answer', sdp: `v=0\no=- ${cycle} 0 IN IP4 127.0.0.1\n` },
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.ok(curPc.remoteDescription?.type === 'answer', `Cycle ${cycle}: Remote answer with pcGen=1 must be applied even when A local generation=${cycle}`);
+
+    // Now verify stale signals & delayed peer:left from an earlier invalidated session do NOT touch current sessB!
+    if (cycle > 1) {
+      const staleSess = `sess_b_${cycle - 1}`;
+      engineA.handlePeerLeft(bKey, staleSess, cycle - 1, 'leave');
+      assert.equal(engineA.getPeerCount(), 1, `Cycle ${cycle}: Stale peer:left from ${staleSess} must be ignored`);
+      engineA.handleRemoteSignal(bKey, {
+        type: 'sdp',
+        pcGen: 1,
+        fromSessionId: staleSess,
+        description: { type: 'offer', sdp: 'v=0\nstale\n' },
+      });
+      await new Promise((r) => setTimeout(r, 15));
+      assert.equal(engineA.getPeerCount(), 1, `Cycle ${cycle}: Stale offer from ${staleSess} must not drop active PC`);
+      assert.equal(curPc.signalingState !== 'closed', true);
+    }
+
+    // Explicit leave by B on current session closes current PC cleanly
+    engineA.handlePeerLeft(bKey, sessB, cycle, 'leave');
+    assert.equal(engineA.getPeerCount(), 0, `Cycle ${cycle}: Current session leave must clean up peer`);
+    assert.equal(curPc.signalingState, 'closed');
+  }
+
+  const diag = await engineA.collectDiagnostics();
+  assert.equal(diag.activePeerConnectionCount, 0);
+  assert.equal(diag.totalCreatedPeerConnections, 6);
+  assert.equal(diag.totalClosedPeerConnections, 6);
+  assert.ok(diag.invalidatedSessionCount >= 6);
+  const eventTypes = new Set(diag.lifecycleEvents.map((e) => e.type));
+  assert.ok(eventTypes.has('peer_session_created'));
+  assert.ok(eventTypes.has('old_peer_session_invalidated'));
+  assert.ok(eventTypes.has('peer_connection_created'));
+  assert.ok(eventTypes.has('sdp_negotiation_started'));
+  assert.ok(eventTypes.has('sdp_negotiation_completed'));
+  assert.ok(eventTypes.has('participant_cleanup_completed'));
+});
+
 // ---------------------------------------------------------------------------
 // 4. Live Multi-Client HTTP + WebSocket Signaling & Breakout Isolation Tests
 // ---------------------------------------------------------------------------
@@ -820,9 +937,9 @@ interface WsClient {
   close: () => Promise<void>;
 }
 
-function connectWs(roomToken: string): Promise<WsClient> {
+function connectWs(wsBaseUrl: string, roomToken: string): Promise<WsClient> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(roomToken)}`);
+    const ws = new WebSocket(`${wsBaseUrl}?token=${encodeURIComponent(roomToken)}`);
     const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
     const waiters: Array<{
       predicate: (ev: { event: string; payload: Record<string, unknown> }) => boolean;
@@ -878,213 +995,342 @@ function connectWs(roomToken: string): Promise<WsClient> {
 }
 
 test('Live 4-participant WebSocket signaling, ack/reject, breakout isolation, and reconnect lifecycle', async () => {
-  const unique = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const regResp = await fetch(`${BASE_URL}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      username: `webrtc_host_${unique}`,
-      email: `webrtc_host_${unique}@example.com`,
-      password: 'StrongPassword123!',
-      confirmPassword: 'StrongPassword123!',
-      displayName: 'WebRTC Host',
-    }),
-  });
-  assert.equal(regResp.status, 201);
-  const cookie = (regResp.headers.get('set-cookie') || '').split(';')[0];
-
-  const orgResp = await fetch(`${BASE_URL}/api/orgs`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    body: JSON.stringify({ name: `WebRTC Lab ${unique}`, workspaceType: 'institute' }),
-  });
-  assert.equal(orgResp.status, 201);
-  const orgId = ((await orgResp.json()) as { organization: { id: string } }).organization.id;
-
-  // Upgrade org to Pro via sandbox so breakout rooms are enabled
-  const plansResp = await fetch(`${BASE_URL}/api/public/plans`);
-  const plansData = (await plansResp.json()) as { plans: Array<{ id: number; slug: string; breakoutAllowed: boolean }> };
-  const breakoutPlan = plansData.plans.find((p) => p.breakoutAllowed) ?? plansData.plans[0];
-  assert.ok(breakoutPlan?.breakoutAllowed, 'At least one plan must allow breakout rooms');
-
-  const checkoutResp = await fetch(`${BASE_URL}/api/orgs/${orgId}/billing/checkout-sandbox`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    body: JSON.stringify({ planId: breakoutPlan.id, billingPeriod: 'monthly' }),
-  });
-  assert.equal(checkoutResp.status, 201);
-  const referenceCode = ((await checkoutResp.json()) as { payment: { referenceCode: string } }).payment.referenceCode;
-
-  const verifyResp = await fetch(`${BASE_URL}/api/orgs/${orgId}/billing/verify-sandbox`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    body: JSON.stringify({ referenceCode, outcome: 'verified' }),
-  });
-  assert.equal(verifyResp.status, 200);
-
-  const sessResp = await fetch(`${BASE_URL}/api/orgs/${orgId}/sessions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    body: JSON.stringify({
-      title: 'Multi-Client WebRTC Room',
-      template: 'class',
-      joinPolicy: 'open_link',
-      guestEnabled: true,
-    }),
-  });
-  assert.equal(sessResp.status, 201);
-  const sessionId = ((await sessResp.json()) as { session: { id: string } }).session.id;
-
-  const joinGuest = async (name: string, useHostCookie = false) => {
-    const r = await fetch(`${BASE_URL}/api/rooms/${sessionId}/join`, {
+  await withEphemeralTestServer({}, async (BASE_URL, WS_URL) => {
+    const unique = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const regResp = await fetch(`${BASE_URL}/api/auth/register`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(useHostCookie ? { Cookie: cookie } : {}),
-      },
-      body: JSON.stringify({ displayName: name }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: `webrtc_host_${unique}`,
+        email: `webrtc_host_${unique}@example.com`,
+        password: 'StrongPassword123!',
+        confirmPassword: 'StrongPassword123!',
+        displayName: 'WebRTC Host',
+      }),
     });
-    assert.equal(r.status, 200, `Join should succeed for ${name}`);
-    return (await r.json()) as {
-      roomToken: string;
-      participant: { id: string; participantKey: string };
+    assert.equal(regResp.status, 201);
+    const cookie = (regResp.headers.get('set-cookie') || '').split(';')[0];
+
+    const orgResp = await fetch(`${BASE_URL}/api/orgs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ name: `WebRTC Lab ${unique}`, workspaceType: 'institute' }),
+    });
+    assert.equal(orgResp.status, 201);
+    const orgId = ((await orgResp.json()) as { organization: { id: string } }).organization.id;
+
+    // Upgrade org to Pro via sandbox so breakout rooms are enabled
+    const plansResp = await fetch(`${BASE_URL}/api/public/plans`);
+    const plansData = (await plansResp.json()) as { plans: Array<{ id: number; slug: string; breakoutAllowed: boolean }> };
+    const breakoutPlan = plansData.plans.find((p) => p.breakoutAllowed) ?? plansData.plans[0];
+    assert.ok(breakoutPlan?.breakoutAllowed, 'At least one plan must allow breakout rooms');
+
+    const checkoutResp = await fetch(`${BASE_URL}/api/orgs/${orgId}/billing/checkout-sandbox`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ planId: breakoutPlan.id, billingPeriod: 'monthly' }),
+    });
+    assert.equal(checkoutResp.status, 201);
+    const referenceCode = ((await checkoutResp.json()) as { payment: { referenceCode: string } }).payment.referenceCode;
+
+    const verifyResp = await fetch(`${BASE_URL}/api/orgs/${orgId}/billing/verify-sandbox`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ referenceCode, outcome: 'verified' }),
+    });
+    assert.equal(verifyResp.status, 200);
+
+    const sessResp = await fetch(`${BASE_URL}/api/orgs/${orgId}/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        title: 'Multi-Client WebRTC Room',
+        template: 'class',
+        joinPolicy: 'open_link',
+        guestEnabled: true,
+      }),
+    });
+    assert.equal(sessResp.status, 201);
+    const sessionId = ((await sessResp.json()) as { session: { id: string } }).session.id;
+
+    const joinGuest = async (name: string, useHostCookie = false) => {
+      const r = await fetch(`${BASE_URL}/api/rooms/${sessionId}/join`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(useHostCookie ? { Cookie: cookie } : {}),
+        },
+        body: JSON.stringify({ displayName: name }),
+      });
+      assert.equal(r.status, 200, `Join should succeed for ${name}`);
+      return (await r.json()) as {
+        roomToken: string;
+        roomSessionId: string;
+        participant: { id: string; participantKey: string; roomSessionId?: string };
+      };
     };
-  };
 
-  const hostJoin = await joinGuest('Host', true);
-  const s1Join = await joinGuest('Student 1');
-  const s2Join = await joinGuest('Student 2');
-  const s3Join = await joinGuest('Student 3');
+    const hostJoin = await joinGuest('Host', true);
+    const s1Join = await joinGuest('Student 1');
+    const s2Join = await joinGuest('Student 2');
+    const s3Join = await joinGuest('Student 3');
+    assert.ok(hostJoin.roomSessionId);
+    assert.ok(s1Join.roomSessionId);
 
-  // Verify /ice-servers diagnostics & signaling health endpoints
-  const iceResp = await fetch(`${BASE_URL}/api/rooms/${sessionId}/ice-servers`, {
-    headers: { 'x-room-token': hostJoin.roomToken },
-  });
-  assert.equal(iceResp.status, 200);
-  const iceBody = (await iceResp.json()) as {
-    iceServers: unknown[];
-    diagnostics: { hasTurn: boolean; mode: string; warnings: string[] };
-    signaling: { mode: string };
-  };
-  assert.ok(Array.isArray(iceBody.iceServers) && iceBody.iceServers.length >= 1);
-  assert.ok(typeof iceBody.diagnostics.hasTurn === 'boolean');
-  assert.ok(iceBody.signaling.mode === 'single_instance' || iceBody.signaling.mode === 'redis_pubsub');
-
-  const liveHealthResp = await fetch(`${BASE_URL}/api/health/live`);
-  assert.equal(liveHealthResp.status, 200);
-  const liveHealth = (await liveHealthResp.json()) as { ok: boolean; signaling: { mode: string } };
-  assert.equal(liveHealth.ok, true);
-  assert.ok(liveHealth.signaling.mode);
-
-  // Connect all 4 WebSockets
-  const wsHost = await connectWs(hostJoin.roomToken);
-  const ws1 = await connectWs(s1Join.roomToken);
-  const ws2 = await connectWs(s2Join.roomToken);
-  const ws3 = await connectWs(s3Join.roomToken);
-
-  try {
-    // 1. Real SDP signal forwarding & signalId ack
-    const signalId1 = 'sig-test-1';
-    wsHost.send('webrtc:signal', {
-      targetKey: s1Join.participant.participantKey,
-      signalId: signalId1,
-      signal: { type: 'sdp', pcGen: 1, description: { type: 'offer', sdp: 'v=0\n' } },
+    // Verify /ice-servers diagnostics & signaling health endpoints
+    const iceResp = await fetch(`${BASE_URL}/api/rooms/${sessionId}/ice-servers`, {
+      headers: { 'x-room-token': hostJoin.roomToken },
     });
+    assert.equal(iceResp.status, 200);
+    const iceBody = (await iceResp.json()) as {
+      iceServers: unknown[];
+      diagnostics: { hasTurn: boolean; mode: string; warnings: string[] };
+      signaling: { mode: string };
+    };
+    assert.ok(Array.isArray(iceBody.iceServers) && iceBody.iceServers.length >= 1);
+    assert.ok(typeof iceBody.diagnostics.hasTurn === 'boolean');
+    assert.ok(iceBody.signaling.mode === 'single_instance' || iceBody.signaling.mode === 'redis_pubsub');
 
-    const delivered = await ws1.waitFor(
-      (ev) => ev.event === 'webrtc:signal' && ev.payload['fromKey'] === hostJoin.participant.participantKey,
-      4000,
-      'Student 1 receiving Host SDP offer',
-    );
-    assert.equal(delivered.payload['signalId'], signalId1);
+    const liveHealthResp = await fetch(`${BASE_URL}/api/health/live`);
+    assert.equal(liveHealthResp.status, 200);
+    const liveHealth = (await liveHealthResp.json()) as { ok: boolean; signaling: { mode: string } };
+    assert.equal(liveHealth.ok, true);
+    assert.ok(liveHealth.signaling.mode);
 
-    const ack = await wsHost.waitFor(
-      (ev) => ev.event === 'webrtc:signal_ack' && ev.payload['signalId'] === signalId1,
-      4000,
-      'Host receiving webrtc:signal_ack',
-    );
-    assert.equal(ack.payload['targetKey'], s1Join.participant.participantKey);
+    // Connect all 4 WebSockets
+    const wsHost = await connectWs(WS_URL, hostJoin.roomToken);
+    const ws1 = await connectWs(WS_URL, s1Join.roomToken);
+    const ws2 = await connectWs(WS_URL, s2Join.roomToken);
+    const ws3 = await connectWs(WS_URL, s3Join.roomToken);
 
-    // 2. Reject signal to offline/nonexistent peer
-    wsHost.send('webrtc:signal', {
-      targetKey: 'missing_peer_key',
-      signalId: 'sig-offline-1',
-      signal: { type: 'sdp', description: { type: 'offer', sdp: 'v=0\n' } },
-    });
-    const rejectedOffline = await wsHost.waitFor(
-      (ev) => ev.event === 'webrtc:signal_rejected' && ev.payload['signalId'] === 'sig-offline-1',
-      4000,
-      'Offline peer rejection',
-    );
-    assert.equal(rejectedOffline.payload['reason'], 'peer_offline');
-
-    // 3. Breakout room isolation test
-    const boCreate = await fetch(`${BASE_URL}/api/rooms/${sessionId}/breakouts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-room-token': hostJoin.roomToken },
-      body: JSON.stringify({ names: ['Group A', 'Group B'], autoAssign: false }),
-    });
-    assert.equal(boCreate.status, 201);
-    const { breakouts } = (await boCreate.json()) as { breakouts: Array<{ id: string; name: string }> };
-    assert.equal(breakouts.length, 2);
-
-    await fetch(`${BASE_URL}/api/rooms/${sessionId}/breakouts/assign`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-room-token': hostJoin.roomToken },
-      body: JSON.stringify({ participantId: s1Join.participant.id, breakoutRoomId: breakouts[0].id }),
-    });
-    await fetch(`${BASE_URL}/api/rooms/${sessionId}/breakouts/assign`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-room-token': hostJoin.roomToken },
-      body: JSON.stringify({ participantId: s2Join.participant.id, breakoutRoomId: breakouts[1].id }),
-    });
-
-    await ws1.waitFor(
-      (ev) => ev.event === 'breakout:sync' && ev.payload['participantKey'] === s1Join.participant.participantKey,
-      4000,
-      'breakout:sync event',
-    );
-
-    // Cross-breakout signal from Student 1 -> Student 2 MUST be blocked!
-    ws1.send('webrtc:signal', {
-      targetKey: s2Join.participant.participantKey,
-      signalId: 'sig-cross-breakout',
-      signal: { type: 'sdp', description: { type: 'offer', sdp: 'v=0\n' } },
-    });
-    const crossRejected = await ws1.waitFor(
-      (ev) => ev.event === 'webrtc:signal_rejected' && ev.payload['signalId'] === 'sig-cross-breakout',
-      4000,
-      'Cross-breakout signal rejection',
-    );
-    assert.equal(crossRejected.payload['reason'], 'breakout_mismatch');
-
-    // Close breakouts and verify s3 disconnects & reconnects cleanly (peer:left -> peer:joined)
-    await fetch(`${BASE_URL}/api/rooms/${sessionId}/breakouts/close`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-room-token': hostJoin.roomToken },
-    });
-
-    await ws3.close();
-    await wsHost.waitFor(
-      (ev) => ev.event === 'peer:left' && ev.payload['participantKey'] === s3Join.participant.participantKey,
-      4000,
-      'peer:left on Student 3 disconnect',
-    );
-
-    const ws3Rejoined = await connectWs(s3Join.roomToken);
     try {
-      await wsHost.waitFor(
-        (ev) => ev.event === 'peer:joined' && ev.payload['participantKey'] === s3Join.participant.participantKey,
+      // 1. Real SDP signal forwarding & signalId ack
+      const signalId1 = 'sig-test-1';
+      wsHost.send('webrtc:signal', {
+        targetKey: s1Join.participant.participantKey,
+        signalId: signalId1,
+        signal: { type: 'sdp', pcGen: 1, description: { type: 'offer', sdp: 'v=0\n' } },
+      });
+
+      const delivered = await ws1.waitFor(
+        (ev) => ev.event === 'webrtc:signal' && ev.payload['fromKey'] === hostJoin.participant.participantKey,
         4000,
-        'peer:joined on Student 3 reconnect',
+        'Student 1 receiving Host SDP offer',
       );
+      assert.equal(delivered.payload['signalId'], signalId1);
+      assert.equal(delivered.payload['fromSessionId'], hostJoin.roomSessionId);
+
+      const ack = await wsHost.waitFor(
+        (ev) => ev.event === 'webrtc:signal_ack' && ev.payload['signalId'] === signalId1,
+        4000,
+        'Host receiving webrtc:signal_ack',
+      );
+      assert.equal(ack.payload['targetKey'], s1Join.participant.participantKey);
+
+      // 2. Reject signal to offline/nonexistent peer
+      wsHost.send('webrtc:signal', {
+        targetKey: 'missing_peer_key',
+        signalId: 'sig-offline-1',
+        signal: { type: 'sdp', description: { type: 'offer', sdp: 'v=0\n' } },
+      });
+      const rejectedOffline = await wsHost.waitFor(
+        (ev) => ev.event === 'webrtc:signal_rejected' && ev.payload['signalId'] === 'sig-offline-1',
+        4000,
+        'Offline peer rejection',
+      );
+      assert.equal(rejectedOffline.payload['reason'], 'peer_offline');
+
+      // 3. Breakout room isolation test
+      const boCreate = await fetch(`${BASE_URL}/api/rooms/${sessionId}/breakouts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-room-token': hostJoin.roomToken },
+        body: JSON.stringify({ names: ['Group A', 'Group B'], autoAssign: false }),
+      });
+      assert.equal(boCreate.status, 201);
+      const { breakouts } = (await boCreate.json()) as { breakouts: Array<{ id: string; name: string }> };
+      assert.equal(breakouts.length, 2);
+
+      await fetch(`${BASE_URL}/api/rooms/${sessionId}/breakouts/assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-room-token': hostJoin.roomToken },
+        body: JSON.stringify({ participantId: s1Join.participant.id, breakoutRoomId: breakouts[0].id }),
+      });
+      await fetch(`${BASE_URL}/api/rooms/${sessionId}/breakouts/assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-room-token': hostJoin.roomToken },
+        body: JSON.stringify({ participantId: s2Join.participant.id, breakoutRoomId: breakouts[1].id }),
+      });
+
+      await ws1.waitFor(
+        (ev) => ev.event === 'breakout:sync' && ev.payload['participantKey'] === s1Join.participant.participantKey,
+        4000,
+        'breakout:sync event',
+      );
+
+      // Cross-breakout signal from Student 1 -> Student 2 MUST be blocked!
+      ws1.send('webrtc:signal', {
+        targetKey: s2Join.participant.participantKey,
+        signalId: 'sig-cross-breakout',
+        signal: { type: 'sdp', description: { type: 'offer', sdp: 'v=0\n' } },
+      });
+      const crossRejected = await ws1.waitFor(
+        (ev) => ev.event === 'webrtc:signal_rejected' && ev.payload['signalId'] === 'sig-cross-breakout',
+        4000,
+        'Cross-breakout signal rejection',
+      );
+      assert.equal(crossRejected.payload['reason'], 'breakout_mismatch');
+
+      // Close breakouts and verify s3 disconnects & reconnects cleanly (peer:left -> peer:joined)
+      await fetch(`${BASE_URL}/api/rooms/${sessionId}/breakouts/close`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-room-token': hostJoin.roomToken },
+      });
+
+      await ws3.close();
+      await wsHost.waitFor(
+        (ev) => ev.event === 'peer:left' && ev.payload['participantKey'] === s3Join.participant.participantKey,
+        4000,
+        'peer:left on Student 3 disconnect',
+      );
+
+      const ws3Rejoined = await connectWs(WS_URL, s3Join.roomToken);
+      try {
+        await wsHost.waitFor(
+          (ev) => ev.event === 'peer:joined' && ev.payload['participantKey'] === s3Join.participant.participantKey,
+          4000,
+          'peer:joined on Student 3 reconnect',
+        );
+      } finally {
+        await ws3Rejoined.close();
+      }
     } finally {
-      await ws3Rejoined.close();
+      await wsHost.close();
+      await ws1.close();
+      await ws2.close();
+      await ws3.close();
+      closeAllRoomSockets(sessionId);
     }
-  } finally {
-    await wsHost.close();
-    await ws1.close();
-    await ws2.close();
-    await ws3.close();
-  }
+  });
+});
+
+test('Server-side roomSessionId compare-and-delete protects newer rejoins from delayed /leave, grace timers, and old-tab WS', async () => {
+  await withEphemeralTestServer({ VORN_DISCONNECT_GRACE_MS: '600' }, async (BASE_URL, WS_URL) => {
+    const unique = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const regHost = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: `rejoin_host_${unique}`,
+        email: `rejoin_host_${unique}@example.com`,
+        password: 'StrongPassword123!',
+        confirmPassword: 'StrongPassword123!',
+        displayName: 'Rejoin Host',
+      }),
+    });
+    assert.equal(regHost.status, 201);
+    const hostCookie = (regHost.headers.get('set-cookie') || '').split(';')[0];
+
+    const regStudent = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: `rejoin_stu_${unique}`,
+        email: `rejoin_stu_${unique}@example.com`,
+        password: 'StrongPassword123!',
+        confirmPassword: 'StrongPassword123!',
+        displayName: 'Rejoin Student',
+      }),
+    });
+    assert.equal(regStudent.status, 201);
+    const studentCookie = (regStudent.headers.get('set-cookie') || '').split(';')[0];
+
+    const orgResp = await fetch(`${BASE_URL}/api/orgs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: hostCookie },
+      body: JSON.stringify({ name: `Rejoin Lab ${unique}`, workspaceType: 'institute' }),
+    });
+    const orgId = ((await orgResp.json()) as { organization: { id: string } }).organization.id;
+
+    const sessResp = await fetch(`${BASE_URL}/api/orgs/${orgId}/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: hostCookie },
+      body: JSON.stringify({ title: 'Rejoin Race Room', template: 'class', joinPolicy: 'open_link', guestEnabled: true }),
+    });
+    const sessionId = ((await sessResp.json()) as { session: { id: string } }).session.id;
+
+    const joinAs = async (cookie: string, name: string) => {
+      const r = await fetch(`${BASE_URL}/api/rooms/${sessionId}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ displayName: name }),
+      });
+      assert.equal(r.status, 200);
+      return (await r.json()) as { roomToken: string; roomSessionId: string; participant: { id: string; participantKey: string } };
+    };
+
+    const h1 = await joinAs(hostCookie, 'Rejoin Host');
+    const s1 = await joinAs(studentCookie, 'Rejoin Student');
+
+    const wsHost = await connectWs(WS_URL, h1.roomToken);
+    const wsS1 = await connectWs(WS_URL, s1.roomToken);
+
+    const oldCloseCodePromise = new Promise<number>((resolve) => {
+      wsS1.ws.once('close', (code) => resolve(code));
+    });
+
+    try {
+      // Student opens a second tab / rejoins -> gets NEW roomSessionId s2, while s1 had a pending disconnect/close race
+      const s2 = await joinAs(studentCookie, 'Rejoin Student');
+      assert.notEqual(s2.roomSessionId, s1.roomSessionId);
+      assert.equal(s2.participant.participantKey, s1.participant.participantKey);
+
+      const wsS2 = await connectWs(WS_URL, s2.roomToken);
+      try {
+        // Old tab's WebSocket must be superseded cleanly with close code 4009
+        const oldCode = await oldCloseCodePromise;
+        assert.equal(oldCode, 4009);
+
+        // Delayed /leave from OLD roomToken (s1) arrives AFTER s2 joined & connected!
+        const delayedLeaveResp = await fetch(`${BASE_URL}/api/rooms/${sessionId}/leave`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-room-token': s1.roomToken },
+          body: JSON.stringify({ roomToken: s1.roomToken, roomSessionId: s1.roomSessionId }),
+        });
+        assert.equal(delayedLeaveResp.status, 200);
+
+        // Wait past the 600ms grace period to ensure NO stale grace timer from s1 evicts s2!
+        await new Promise((r) => setTimeout(r, 850));
+
+        // Verify s2 is STILL joined & online and can exchange signals with Host!
+        const sigId = 'sig-after-race';
+        wsHost.send('webrtc:signal', {
+          targetKey: s2.participant.participantKey,
+          signalId: sigId,
+          signal: { type: 'sdp', pcGen: 1, description: { type: 'offer', sdp: 'v=0\nrace_safe\n' } },
+        });
+        const ack = await wsHost.waitFor(
+          (ev) => ev.event === 'webrtc:signal_ack' && ev.payload['signalId'] === sigId,
+          4000,
+          'Host signal_ack to s2 after delayed s1 leave & grace window',
+        );
+        assert.equal(ack.payload['targetKey'], s2.participant.participantKey);
+
+        const stateResp = await fetch(`${BASE_URL}/api/rooms/${sessionId}/state`, {
+          headers: { 'x-room-token': h1.roomToken },
+        });
+        const stateBody = (await stateResp.json()) as {
+          participants: Array<{ participantKey: string; status: string; isOnline: boolean }>;
+        };
+        const stuRow = stateBody.participants.find((p) => p.participantKey === s2.participant.participantKey);
+        assert.equal(stuRow?.status, 'joined');
+        assert.equal(stuRow?.isOnline, true);
+      } finally {
+        await wsS2.close();
+      }
+    } finally {
+      await wsHost.close();
+      await wsS1.close();
+      closeAllRoomSockets(sessionId);
+    }
+  });
 });

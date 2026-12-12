@@ -84,6 +84,7 @@ import {
   getOnlineMediaStates,
   getRoomPresentationView,
   getSignalingArchitectureStatus,
+  registerActiveRoomSession,
   sendToParticipant,
 } from './ws.ts';
 
@@ -1940,11 +1941,18 @@ export function registerRoutes(app: Express) {
         participantRow = inserted;
       }
 
+      const resolvedParticipantKey = participantRow.userId
+        ? `u_${participantRow.userId}`
+        : participantRow.guestId || participantKey;
+      const roomSessionId = crypto.randomUUID();
+      registerActiveRoomSession(sessionRow.id, resolvedParticipantKey, roomSessionId);
+
       const roomToken = signRoomToken({
         sessionId: sessionRow.id,
         organizationId: sessionRow.organizationId,
         participantId: participantRow.id,
-        participantKey: participantRow.userId ? `u_${participantRow.userId}` : participantRow.guestId || participantKey,
+        participantKey: resolvedParticipantKey,
+        roomSessionId,
         displayName: participantRow.displayName,
         role: participantRow.role as 'host' | 'moderator' | 'participant' | 'guest',
         capabilities: participantRow.roomCapabilities,
@@ -1952,9 +1960,8 @@ export function registerRoutes(app: Express) {
 
       const participantWithKey = {
         ...participantRow,
-        participantKey: participantRow.userId
-          ? `u_${participantRow.userId}`
-          : participantRow.guestId || participantKey,
+        participantKey: resolvedParticipantKey,
+        roomSessionId,
       };
 
       if (initialStatus === 'joined') {
@@ -1969,6 +1976,7 @@ export function registerRoutes(app: Express) {
 
       res.json({
         roomToken,
+        roomSessionId,
         participant: participantWithKey,
         session: {
           ...sessionRow,
@@ -2004,7 +2012,12 @@ export function registerRoutes(app: Express) {
         res.status(401).json({ error: 'Invalid or expired room token' });
         return;
       }
-      await finalizeExplicitLeave(verified.sessionId, verified.participantId, verified.participantKey);
+      await finalizeExplicitLeave(
+        verified.sessionId,
+        verified.participantId,
+        verified.participantKey,
+        verified.roomSessionId,
+      );
       res.json({ ok: true });
     } catch (error) {
       console.error('Explicit room leave error:', error);
@@ -2054,6 +2067,7 @@ export function registerRoutes(app: Express) {
       const me = {
         ...meRow,
         participantKey: meRow.userId ? `u_${meRow.userId}` : meRow.guestId || meRow.id,
+        ...(roomUser.roomSessionId ? { roomSessionId: roomUser.roomSessionId } : {}),
       };
 
       const mediaStates = getOnlineMediaStates(sessionRow.id);

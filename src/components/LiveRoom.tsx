@@ -388,16 +388,33 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const iceServersReadyRef = useRef(false);
   const pendingRemoteSignalsRef = useRef<Array<{ fromKey: string; signal: RoomRtcSignal }>>([]);
   const [iceServersReady, setIceServersReady] = useState(false);
+  const [roomStateReady, setRoomStateReady] = useState(false);
+  const activeRoomTokenRef = useRef<string | null>(null);
+  activeRoomTokenRef.current = roomToken;
   const [iceDiagnostics, setIceDiagnostics] = useState<IceServerDiagnostics | null>(null);
   const [signalingStatus, setSignalingStatus] = useState<SignalingHealthSummary | null>(null);
   const [webrtcDiagnostics, setWebrtcDiagnostics] = useState<WebRtcEngineDiagnostics | null>(null);
   const [remoteAudioTelemetry, setRemoteAudioTelemetry] = useState<Record<string, RemoteAudioPlaybackTelemetry>>({});
   const [remoteVideoTelemetry, setRemoteVideoTelemetry] = useState<Record<string, RemoteVideoRenderTelemetry>>({});
   const meKeyRef = useRef('');
+  const localRoomSessionIdRef = useRef('');
+  const hasConnectedWsOnceRef = useRef(false);
+  const participantsRef = useRef<RoomParticipant[]>([]);
+  participantsRef.current = participants;
   const [peerEpoch, setPeerEpoch] = useState(0);
   const stateRefreshTimerRef = useRef<number | null>(null);
   const latestMediaStatesRef = useRef<
-    Record<string, { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }>
+    Record<
+      string,
+      {
+        isOnline: boolean;
+        audioEnabled: boolean;
+        videoEnabled: boolean;
+        screenSharing: boolean;
+        roomSessionId?: string;
+        connGen?: number;
+      }
+    >
   >({});
   const inRoomMediaInitAttemptedRef = useRef(false);
   const targetVideoKbpsRef = useRef(videoBitrateCapForDevice());
@@ -508,6 +525,62 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     setRoomNotice(msg);
     if (roomNoticeTimerRef.current) window.clearTimeout(roomNoticeTimerRef.current);
     roomNoticeTimerRef.current = window.setTimeout(() => setRoomNotice(''), 4500);
+  }, []);
+
+  const getRtcEngine = useCallback((): WebRtcRoomEngine => {
+    if (!rtcEngineRef.current) {
+      rtcEngineRef.current = new WebRtcRoomEngine({
+        sendWsSignal: (targetKey, signal, signalId) => {
+          const ws = wsRef.current;
+          if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+          try {
+            ws.send(JSON.stringify({ event: 'webrtc:signal', payload: { targetKey, signal, signalId } }));
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        onRemoteStreamChange: (targetKey, stream) => {
+          setRemoteStreams((prev) => {
+            if (!stream) {
+              if (!prev[targetKey]) return prev;
+              const copy = { ...prev };
+              delete copy[targetKey];
+              return copy;
+            }
+            return { ...prev, [targetKey]: stream };
+          });
+        },
+        onPeerDiagnosticsUpdated: (snapshot) => {
+          setWebrtcDiagnostics(snapshot);
+        },
+        onRecoveryExhausted: () => {
+          console.warn('[LiveRoom] Peer media connection recovery exhausted after retries.');
+          if (canViewDiagnosticsRef.current) {
+            setRoomNotice(
+              isFaRef.current
+                ? 'ارتباط صوتی/تصویری با یکی از شرکت‌کنندگان برقرار نشد. وضعیت TURN و شبکه را در عیب‌یابی بررسی کنید.'
+                : 'Media connection to a participant failed after retries. Open Diagnostics to verify TURN/network.',
+            );
+          }
+        },
+        onRefreshIceServers: async () => {
+          const fetcher = roomFetchRef.current;
+          if (!fetcher) return null;
+          const resp = await fetcher(`/api/rooms/${sessionIdRef.current}/ice-servers`).catch(() => null);
+          if (!resp || !resp.ok) return null;
+          const data = await resp.json().catch(() => null);
+          if (data?.diagnostics) setIceDiagnostics(data.diagnostics as IceServerDiagnostics);
+          if (data?.signaling) setSignalingStatus(data.signaling as SignalingHealthSummary);
+          if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+            iceServersRef.current = data.iceServers as RTCIceServer[];
+            return iceServersRef.current;
+          }
+          return null;
+        },
+      });
+    }
+    return rtcEngineRef.current;
   }, []);
 
   const registerRemoteAudioElement = useCallback((participantKey: string, element: HTMLAudioElement | null) => {
@@ -858,20 +931,24 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   );
 
   const loadRoomState = useCallback(async () => {
-    if (!roomToken) return;
+    const requestToken = roomToken;
+    if (!requestToken) return;
     try {
       const resp = await roomFetch(`/api/rooms/${sessionId}/state`);
+      if (activeRoomTokenRef.current !== requestToken) return;
       if (resp.status === 403) {
         setKickedMessage(isFa ? 'میزبان دسترسی شما به این اتاق را مسدود کرد.' : 'Your access to this room was revoked.');
         return;
       }
       if (!resp.ok) return;
       const data = await resp.json();
+      if (activeRoomTokenRef.current !== requestToken) return;
       if (data.waiting) {
         setWaitingInLobby(true);
         setSession(data.session);
         setOrgMeta(data.organization);
         setMe(data.me);
+        setRoomStateReady(true);
         return;
       }
       setWaitingInLobby(false);
@@ -879,6 +956,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       syncAuthoritativePresentation(data.session, false);
       setOrgMeta(data.organization);
       setMe(data.me);
+      if (data.me?.roomSessionId && data.me.roomSessionId !== localRoomSessionIdRef.current) {
+        localRoomSessionIdRef.current = data.me.roomSessionId;
+        getRtcEngine().setLocalRoomSessionId(data.me.roomSessionId);
+      }
       const incomingParticipants = (data.participants || []) as RoomParticipant[];
       const cachedStates = latestMediaStatesRef.current;
       setParticipants(
@@ -890,6 +971,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           return p;
         }),
       );
+      setRoomStateReady(true);
       setWbOps(data.whiteboardOps || []);
       setChatMsgs(data.chat || []);
       setQaList(data.qa || []);
@@ -901,7 +983,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     } catch (err) {
       console.error('loadRoomState error:', err);
     }
-  }, [roomToken, roomFetch, sessionId, isFa, syncAuthoritativePresentation]);
+  }, [roomToken, roomFetch, sessionId, isFa, syncAuthoritativePresentation, getRtcEngine]);
 
   const activePresentationAsset = useMemo(
     () => assets.find((asset) => asset.id === session?.activeDocumentAssetId && asset.mimeType === 'application/pdf') ?? null,
@@ -938,62 +1020,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     roomFetchRef.current = roomFetch;
   }, [roomFetch]);
 
-  const getRtcEngine = useCallback((): WebRtcRoomEngine => {
-    if (!rtcEngineRef.current) {
-      rtcEngineRef.current = new WebRtcRoomEngine({
-        sendWsSignal: (targetKey, signal, signalId) => {
-          const ws = wsRef.current;
-          if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-          try {
-            ws.send(JSON.stringify({ event: 'webrtc:signal', payload: { targetKey, signal, signalId } }));
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        onRemoteStreamChange: (targetKey, stream) => {
-          setRemoteStreams((prev) => {
-            if (!stream) {
-              if (!prev[targetKey]) return prev;
-              const copy = { ...prev };
-              delete copy[targetKey];
-              return copy;
-            }
-            return { ...prev, [targetKey]: stream };
-          });
-        },
-        onPeerDiagnosticsUpdated: (snapshot) => {
-          setWebrtcDiagnostics(snapshot);
-        },
-        onRecoveryExhausted: () => {
-          console.warn('[LiveRoom] Peer media connection recovery exhausted after retries.');
-          if (canViewDiagnosticsRef.current) {
-            setRoomNotice(
-              isFaRef.current
-                ? 'ارتباط صوتی/تصویری با یکی از شرکت‌کنندگان برقرار نشد. وضعیت TURN و شبکه را در عیب‌یابی بررسی کنید.'
-                : 'Media connection to a participant failed after retries. Open Diagnostics to verify TURN/network.',
-            );
-          }
-        },
-        onRefreshIceServers: async () => {
-          const fetcher = roomFetchRef.current;
-          if (!fetcher) return null;
-          const resp = await fetcher(`/api/rooms/${sessionIdRef.current}/ice-servers`).catch(() => null);
-          if (!resp || !resp.ok) return null;
-          const data = await resp.json().catch(() => null);
-          if (data?.diagnostics) setIceDiagnostics(data.diagnostics as IceServerDiagnostics);
-          if (data?.signaling) setSignalingStatus(data.signaling as SignalingHealthSummary);
-          if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
-            iceServersRef.current = data.iceServers as RTCIceServer[];
-            return iceServersRef.current;
-          }
-          return null;
-        },
-      });
-    }
-    return rtcEngineRef.current;
-  }, []);
-
   useEffect(() => {
     const key = me?.participantKey ?? '';
     meKeyRef.current = key;
@@ -1011,14 +1037,19 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     getRtcEngine().setE2eeKey(e2eeKey);
   }, [e2eeKey, getRtcEngine]);
 
-  // WebSocket lifecycle with bounded exponential retry, explicit leave isolation, and 15s presence heartbeat
   useEffect(() => {
-    if (!roomToken) return;
+    setRoomStateReady(false);
+    if (!roomToken) {
+      setParticipants([]);
+      latestMediaStatesRef.current = {};
+      return;
+    }
     let closedByUser = false;
     explicitLeaveRef.current = false;
+    hasConnectedWsOnceRef.current = false;
 
     const connectWs = () => {
-      if (explicitLeaveRef.current) return;
+      if (explicitLeaveRef.current || closedByUser) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const url = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(roomToken)}`;
       setWsStatus(reconnectAttemptRef.current > 0 ? 'reconnecting' : 'connecting');
@@ -1032,11 +1063,20 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       }
 
       ws.onopen = () => {
+        const wasReconnect = hasConnectedWsOnceRef.current || reconnectAttemptRef.current > 0;
+        hasConnectedWsOnceRef.current = true;
         reconnectAttemptRef.current = 0;
         setWsStatus('connected');
         const engine = getRtcEngine();
         engine.setStreams(localStreamRef.current, screenStreamRef.current);
         engine.setWsConnected(true);
+        if (wasReconnect) {
+          engine.recordLifecycleEvent('participant_reconnected', {
+            targetKey: meKeyRef.current || undefined,
+            roomSessionId: localRoomSessionIdRef.current || undefined,
+            detail: 'ws_reconnected',
+          });
+        }
         const currentMedia = latestMediaRef.current;
         ws.send(
           JSON.stringify({
@@ -1081,27 +1121,41 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               }
               const states = (msg.payload['mediaStates'] || {}) as Record<
                 string,
-                { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }
+                {
+                  isOnline: boolean;
+                  audioEnabled: boolean;
+                  videoEnabled: boolean;
+                  screenSharing: boolean;
+                  roomSessionId?: string;
+                  connGen?: number;
+                }
               >;
               latestMediaStatesRef.current = states;
-              let sawUnknownOnlinePeer = false;
-              setParticipants((prev) => {
-                const knownKeys = new Set(prev.map((p) => p.participantKey));
-                for (const [k, st] of Object.entries(states)) {
-                  if (st?.isOnline && !knownKeys.has(k)) {
-                    sawUnknownOnlinePeer = true;
-                  }
+              let needStateRefresh = false;
+              const existingMap = new Map(participantsRef.current.map((p) => [p.participantKey, p]));
+              for (const [k, st] of Object.entries(states)) {
+                const existing = existingMap.get(k);
+                if (
+                  st?.isOnline &&
+                  (!existing ||
+                    existing.status !== 'joined' ||
+                    (st.roomSessionId && existing.roomSessionId && st.roomSessionId !== existing.roomSessionId))
+                ) {
+                  needStateRefresh = true;
+                  break;
                 }
-                return prev.map((p) => {
+              }
+              setParticipants((prev) =>
+                prev.map((p) => {
                   const s = states[p.participantKey];
                   return s ? { ...p, ...s } : { ...p, isOnline: false };
-                });
-              });
-              if (sawUnknownOnlinePeer && stateRefreshTimerRef.current === null) {
+                }),
+              );
+              if (needStateRefresh && stateRefreshTimerRef.current === null) {
                 stateRefreshTimerRef.current = window.setTimeout(() => {
                   stateRefreshTimerRef.current = null;
                   void loadRoomState();
-                }, 150);
+                }, 120);
               }
               break;
             }
@@ -1330,8 +1384,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               const fromKey = String(msg.payload['fromKey'] || '');
               const sig = msg.payload['signal'] as RoomRtcSignal | undefined;
               const signalId = typeof msg.payload['signalId'] === 'string' ? msg.payload['signalId'] : undefined;
+              const fromSessionId =
+                typeof msg.payload['fromSessionId'] === 'string' ? msg.payload['fromSessionId'] : undefined;
               if (!fromKey || !sig) break;
-              const enriched: RoomRtcSignal = signalId && !sig.signalId ? { ...sig, signalId } : sig;
+              const enriched: RoomRtcSignal = {
+                ...sig,
+                ...(signalId && !sig.signalId ? { signalId } : {}),
+                ...(fromSessionId && !sig.fromSessionId ? { fromSessionId } : {}),
+              };
               if (!iceServersReadyRef.current || !meKeyRef.current) {
                 pendingRemoteSignalsRef.current.push({ fromKey, signal: enriched });
               } else {
@@ -1353,16 +1413,64 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             }
             case 'peer:joined': {
               const joinedKey = String(msg.payload['participantKey'] || '');
+              const joinedSessionId =
+                typeof msg.payload['roomSessionId'] === 'string' ? msg.payload['roomSessionId'] : undefined;
+              const joinedConnGen =
+                typeof msg.payload['connGen'] === 'number' ? msg.payload['connGen'] : undefined;
+              const joinedBreakout =
+                msg.payload['breakoutRoomId'] === undefined
+                  ? undefined
+                  : (msg.payload['breakoutRoomId'] as string | null);
               if (joinedKey) {
-                getRtcEngine().handlePeerJoined(joinedKey);
+                getRtcEngine().handlePeerJoined(joinedKey, joinedSessionId, joinedConnGen);
+                const knownPeer = participantsRef.current.some((p) => p.participantKey === joinedKey);
+                setParticipants((prev) =>
+                  prev.map((p) =>
+                    p.participantKey === joinedKey
+                      ? {
+                          ...p,
+                          status: 'joined',
+                          isOnline: true,
+                          connectionStatus: 'connected',
+                          ...(joinedSessionId ? { roomSessionId: joinedSessionId } : {}),
+                          ...(joinedConnGen !== undefined ? { connGen: joinedConnGen } : {}),
+                          ...(joinedBreakout !== undefined ? { breakoutRoomId: joinedBreakout } : {}),
+                        }
+                      : p,
+                  ),
+                );
+                if (!knownPeer && stateRefreshTimerRef.current === null) {
+                  stateRefreshTimerRef.current = window.setTimeout(() => {
+                    stateRefreshTimerRef.current = null;
+                    void loadRoomState();
+                  }, 60);
+                }
                 setPeerEpoch((n) => n + 1);
               }
               break;
             }
             case 'peer:left': {
               const leftKey = String(msg.payload['participantKey'] || '');
+              const leftSessionId =
+                typeof msg.payload['roomSessionId'] === 'string' ? msg.payload['roomSessionId'] : undefined;
+              const leftConnGen =
+                typeof msg.payload['connGen'] === 'number' ? msg.payload['connGen'] : undefined;
+              const leftReason = typeof msg.payload['reason'] === 'string' ? msg.payload['reason'] : undefined;
               if (leftKey) {
-                getRtcEngine().handlePeerLeft(leftKey);
+                getRtcEngine().handlePeerLeft(leftKey, leftSessionId, leftConnGen, leftReason);
+                setParticipants((prev) =>
+                  prev.map((p) => {
+                    if (p.participantKey !== leftKey) return p;
+                    if (leftSessionId && p.roomSessionId && p.roomSessionId !== leftSessionId) {
+                      return p;
+                    }
+                    if (leftReason === 'reconnecting') {
+                      return { ...p, isOnline: false, connectionStatus: 'reconnecting' };
+                    }
+                    return { ...p, status: 'left', isOnline: false, connectionStatus: 'offline' };
+                  }),
+                );
+                setPeerEpoch((n) => n + 1);
               }
               break;
             }
@@ -1372,16 +1480,50 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (heartbeatTimerRef.current) {
           window.clearInterval(heartbeatTimerRef.current);
           heartbeatTimerRef.current = null;
         }
-        getRtcEngine().setWsConnected(false);
+        const engine = getRtcEngine();
+        engine.setWsConnected(false);
+
+        const nonRetryableCodes = new Set([4000, 4001, 4002, 4003, 4009]);
+        if (nonRetryableCodes.has(ev.code)) {
+          closedByUser = true;
+          engine.dropAllPeers();
+          setWsStatus('disconnected');
+          if (ev.code === 4009) {
+            localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+            screenStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+            if (!explicitLeaveRef.current) {
+              setKickedMessage(
+                isFa
+                  ? 'این جلسه در تب یا ورود جدیدتری باز شد.'
+                  : 'This session was opened in a newer tab or rejoin.',
+              );
+            }
+          } else if ((ev.code === 4002 || ev.code === 4003) && !explicitLeaveRef.current) {
+            setKickedMessage(
+              ev.reason === 'Participant left'
+                ? isFa
+                  ? 'از اتاق خارج شدید.'
+                  : 'You have left this room.'
+                : isFa
+                  ? 'نشست اتاق منقضی یا بسته شد.'
+                  : 'Your room session expired or ended.',
+            );
+          }
+          return;
+        }
+
         if (closedByUser || explicitLeaveRef.current) {
           setWsStatus('disconnected');
           return;
         }
+
+        // Drop peers cleanly during transient disconnect so reconnection triggers fresh negotiation on open.
+        engine.dropAllPeers();
         if (reconnectAttemptRef.current < 12) {
           reconnectAttemptRef.current += 1;
           setWsStatus('reconnecting');
@@ -1416,7 +1558,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     const myKey = me?.participantKey;
     const engine = getRtcEngine();
     engine.setStreams(localStreamRef.current, screenStreamRef.current);
-    const ready = Boolean(roomToken && !waitingInLobby && me && myKey && iceServersReady && wsStatus === 'connected');
+    const ready = Boolean(roomToken && !waitingInLobby && me && myKey && iceServersReady && wsStatus === 'connected' && roomStateReady);
     if (!ready) {
       if (!roomToken || waitingInLobby) engine.dropAllPeers();
       return;
@@ -1427,10 +1569,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         breakoutRoomId: p.breakoutRoomId ?? null,
         status: p.status,
         isOnline: p.isOnline,
+        roomSessionId: p.roomSessionId,
+        connGen: p.connGen,
       })),
       true,
     );
-  }, [roomToken, waitingInLobby, me, iceServersReady, wsStatus, participants, getRtcEngine, peerEpoch]);
+  }, [roomToken, waitingInLobby, me, iceServersReady, wsStatus, roomStateReady, participants, getRtcEngine, peerEpoch]);
 
   // Recover local media capture if user joined before pre-join getUserMedia finished
   useEffect(() => {
@@ -1720,6 +1864,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     e.preventDefault();
     setJoinError('');
     setJoining(true);
+    leavingRef.current = false;
+    explicitLeaveRef.current = false;
+    reconnectAttemptRef.current = 0;
+    inRoomMediaInitAttemptedRef.current = false;
+    pendingRemoteSignalsRef.current = [];
+    latestMediaStatesRef.current = {};
+    setRoomStateReady(false);
+    setParticipants([]);
+    const engine = getRtcEngine();
+    engine.recordLifecycleEvent('participant_join_requested', {
+      detail: 'client_join_request',
+    });
     try {
       const inviteToken = new URLSearchParams(window.location.search).get('invite') || '';
       const body = JSON.stringify({
@@ -1746,6 +1902,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         setCamEnabled(false);
         await releasePhysicalCamera();
       }
+
+      const nextRoomSessionId =
+        typeof data.roomSessionId === 'string'
+          ? data.roomSessionId
+          : typeof data.participant?.roomSessionId === 'string'
+            ? data.participant.roomSessionId
+            : '';
+      localRoomSessionIdRef.current = nextRoomSessionId;
+      if (nextRoomSessionId) {
+        engine.setLocalRoomSessionId(nextRoomSessionId);
+      }
+      engine.recordLifecycleEvent('participant_join_confirmed', {
+        targetKey: data.participant?.participantKey,
+        roomSessionId: nextRoomSessionId || undefined,
+        detail: data.participant?.status || 'joined',
+      });
 
       setRoomToken(data.roomToken);
       setSession(data.session);
@@ -1944,11 +2116,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
 
     const token = roomToken;
     const sid = sessionId;
+    const activeSessionId = localRoomSessionIdRef.current;
+    rtcEngineRef.current?.recordLifecycleEvent('participant_leave_started', {
+      targetKey: meKeyRef.current || undefined,
+      roomSessionId: activeSessionId || undefined,
+      detail: 'explicit_leave',
+    });
 
     // 1. Signal explicit leave immediately over WS + HTTP (bounded wait so exit is snappy)
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       try {
-        wsRef.current.send(JSON.stringify({ event: 'room:leave', payload: {} }));
+        wsRef.current.send(
+          JSON.stringify({
+            event: 'room:leave',
+            payload: activeSessionId ? { roomSessionId: activeSessionId } : {},
+          }),
+        );
       } catch {
         // ignore
       }
@@ -1963,7 +2146,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               'x-room-token': token,
               'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ roomToken: token }),
+            body: JSON.stringify({ roomToken: token, roomSessionId: activeSessionId || undefined }),
           }).catch(() => null),
           new Promise((resolve) => window.setTimeout(resolve, 250)),
         ])
@@ -2010,9 +2193,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
 
     try {
       rtcEngineRef.current?.dropAllPeers();
+      rtcEngineRef.current?.recordLifecycleEvent('participant_cleanup_completed', {
+        targetKey: meKeyRef.current || undefined,
+        roomSessionId: activeSessionId || undefined,
+        detail: 'explicit_leave_cleanup',
+      });
     } catch {
       // ignore
     }
+    localRoomSessionIdRef.current = '';
     remoteAudioElementsRef.current.clear();
     blockedRemoteAudioRef.current.clear();
 

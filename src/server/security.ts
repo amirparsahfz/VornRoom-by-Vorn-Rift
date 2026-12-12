@@ -65,6 +65,7 @@ export interface RoomTokenPayload {
   organizationId: string;
   participantId: string;
   participantKey: string;
+  roomSessionId?: string;
   displayName: string;
   role: 'host' | 'moderator' | 'participant' | 'guest';
   capabilities: string[];
