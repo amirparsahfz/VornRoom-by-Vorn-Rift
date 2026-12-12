@@ -272,12 +272,15 @@ export interface PublicWebinarItem {
   registeredCount: number;
 }
 
+export const DISCONNECT_GRACE_MS = 15_000;
+
 export interface RoomParticipant {
   id: string;
   participantKey: string;
   displayName: string;
   role: 'host' | 'moderator' | 'participant' | 'guest';
   status: 'waiting' | 'joined' | 'left' | 'removed' | 'banned';
+  connectionStatus?: 'connected' | 'reconnecting' | 'offline';
   handRaised: boolean;
   micMutedByHost: boolean;
   camDisabledByHost: boolean;

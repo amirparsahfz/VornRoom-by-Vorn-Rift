@@ -466,3 +466,90 @@ html[dir='rtl'] .vr-hero-title {
 :root[data-tv='true'] [data-nav-item] {
   min-height: 48px;
 }
+
+/* ============================================================================
+   VornRoom Calm Meeting Workspace (.vorn-meeting-shell)
+   Graphite + Cold Plum + Ambient Violet with Tier-Aware GPU Discipline
+   ============================================================================ */
+.vorn-meeting-shell {
+  --meeting-bg: #101014;
+  --meeting-surface: #17151D;
+  --meeting-surface-elevated: #211B27;
+  --meeting-border: rgba(255, 255, 255, 0.08);
+  --meeting-border-strong: rgba(255, 255, 255, 0.16);
+  --vornroom-plum: #502D55;
+  --vornroom-primary: #935073;
+  --ambient-violet: #756080;
+  --ambient-plum: #49334F;
+  --meeting-text: #F5F1F6;
+  --meeting-muted: #A49BAA;
+
+  /* Map shared UI primitives cleanly inside the meeting shell */
+  --vr-bg: var(--meeting-bg);
+  --vr-surface: var(--meeting-surface);
+  --vr-surface-subtle: #1D1924;
+  --vr-surface-elevated: var(--meeting-surface-elevated);
+  --vr-border: var(--meeting-border);
+  --vr-border-strong: var(--meeting-border-strong);
+  --vr-ink: var(--meeting-text);
+  --vr-ink-soft: #DFD7E3;
+  --vr-muted: var(--meeting-muted);
+  --vr-primary: var(--vornroom-plum);
+  --vr-primary-hover: #623768;
+  --vr-primary-ink: #FFFFFF;
+  --vr-primary-soft: rgba(80, 45, 85, 0.24);
+  --vr-accent: var(--vornroom-primary);
+  --vr-accent-hover: #A65E84;
+  --vr-accent-soft: rgba(147, 80, 115, 0.2);
+  --vr-focus: #B784A3;
+
+  background-color: var(--meeting-bg);
+  color: var(--meeting-text);
+}
+
+.vorn-meeting-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    radial-gradient(64% 48% at 14% 10%, rgba(73, 51, 79, 0.28) 0%, rgba(73, 51, 79, 0) 70%),
+    radial-gradient(52% 46% at 88% 82%, rgba(117, 96, 128, 0.16) 0%, rgba(117, 96, 128, 0) 72%);
+}
+
+:root[data-perf="ultra"] .vorn-meeting-shell::before,
+:root[data-perf="low"] .vorn-meeting-shell::before {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vorn-meeting-shell::before {
+    background-image: none;
+  }
+}
+
+.vorn-resize-handle {
+  width: 6px;
+  cursor: col-resize;
+  background-color: transparent;
+  transition: background-color 140ms ease;
+}
+
+.vorn-resize-handle:hover,
+.vorn-resize-handle:focus-visible {
+  background-color: rgba(147, 80, 115, 0.45);
+}
+
+.vorn-resize-handle-row {
+  height: 6px;
+  cursor: row-resize;
+  background-color: transparent;
+  transition: background-color 140ms ease;
+}
+
+.vorn-resize-handle-row:hover,
+.vorn-resize-handle-row:focus-visible {
+  background-color: rgba(147, 80, 115, 0.45);
+}
+

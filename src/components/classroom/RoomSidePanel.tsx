@@ -108,6 +108,8 @@ interface RoomSidePanelProps {
   onToggleAiAudioClip: () => Promise<void>;
   onUploadAudioForTranscribe: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
   onRunAiAnalysis: () => Promise<void>;
+  className?: string;
+  style?: React.CSSProperties;
 }
 
 export const RoomSidePanel: React.FC<RoomSidePanelProps> = ({
@@ -192,6 +194,8 @@ export const RoomSidePanel: React.FC<RoomSidePanelProps> = ({
   onToggleAiAudioClip,
   onUploadAudioForTranscribe,
   onRunAiAnalysis,
+  className = '',
+  style,
 }) => {
   const isFa = locale === 'fa';
   const t = COPY[locale];
@@ -207,10 +211,23 @@ export const RoomSidePanel: React.FC<RoomSidePanelProps> = ({
   };
 
   return (
-    <aside className="w-full sm:w-80 lg:w-96 shrink-0 border-s border-[var(--vr-border)] bg-[var(--vr-surface)] flex flex-col absolute sm:static inset-0 z-30 vr-animate-fade">
-      <div className="h-12 px-4 border-b border-[var(--vr-border)] flex items-center justify-between shrink-0">
-        <span className="font-bold text-sm text-[var(--vr-ink)]">{titles[sidePanel]}</span>
-        <Button variant="ghost" size="xs" iconOnly aria-label={isFa ? 'بستن پنل' : 'Close panel'} onClick={onClose}>
+    <aside
+      style={style}
+      className={`shrink-0 border-t sm:border-t-0 sm:border-s border-[var(--meeting-border)] bg-[var(--meeting-surface)] text-[var(--meeting-text)] flex flex-col fixed sm:static inset-x-0 bottom-0 sm:inset-auto max-h-[72dvh] sm:max-h-none sm:h-full w-full sm:w-80 lg:w-96 rounded-t-2xl sm:rounded-none z-40 sm:z-20 shadow-xl sm:shadow-none vr-animate-fade ${className}`}
+    >
+      <div className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0">
+        <div className="w-10 h-1 rounded-full bg-white/20" />
+      </div>
+      <div className="h-12 px-4 border-b border-[var(--meeting-border)] flex items-center justify-between shrink-0">
+        <span className="font-semibold text-sm text-[var(--meeting-text)]">{titles[sidePanel]}</span>
+        <Button
+          variant="ghost"
+          size="xs"
+          iconOnly
+          className="min-h-[44px] min-w-[44px]"
+          aria-label={isFa ? 'بستن پنل' : 'Close panel'}
+          onClick={onClose}
+        >
           <X className="w-4 h-4" />
         </Button>
       </div>

@@ -1,0 +1,1379 @@
+# VORNROOM — ULTIMATE MEETING EXPERIENCE, MEDIA LIFECYCLE REBUILD, MINIMAL UI & DEEP PERFORMANCE OPTIMIZATION
+
+## ROLE AND EXPECTATIONS
+
+Act as a Principal Software Architect, Senior WebRTC Engineer, Real-Time Systems Engineer, Senior React/TypeScript Developer, UI/UX Design Director, Performance Optimization Specialist, and Accessibility Engineer.
+
+You are working on the existing VornRoom application.
+
+Your mission is to perform a deep, comprehensive engineering and visual transformation of the application, with particular focus on the live meeting experience.
+
+This is not a cosmetic redesign.
+
+I want you to investigate the actual architecture, identify root causes, fix media lifecycle problems, reduce CPU/GPU usage, redesign the meeting interface, implement personal workspace customization, and optimize the entire website.
+
+The final application must be significantly lighter, more organized, more responsive, and easier to use.
+
+**Your priorities are:**
+
+1. Correct and complete participant lifecycle management.
+2. Reliable camera, microphone, video track, and PeerConnection cleanup.
+3. Major CPU, GPU, RAM, and network efficiency improvements.
+4. A completely redesigned, minimalist meeting interface.
+5. Personalizable meeting layouts.
+6. Excellent mobile usability inspired by Google Meet's simplicity.
+7. Premium VornRoom visual identity.
+8. Consistent performance across the entire application.
+9. Complete preservation of existing functionality and security.
+
+Do not sacrifice functionality for visual simplicity.
+
+Do not claim improvements without actual verification.
+
+---
+
+# PHASE 1 — COMPLETE REPOSITORY AUDIT
+
+Before making any changes, thoroughly inspect the entire existing repository.
+
+Read and understand:
+
+- package.json
+- src/App.tsx
+- src/main.tsx
+- src/index.css
+- src/context/
+- src/shared/
+- src/lib/
+- src/components/
+- All live classroom components.
+- All WebRTC implementations.
+- All WebSocket implementations.
+- All media acquisition and cleanup functions.
+- Existing PDF presentation.
+- Whiteboard implementation.
+- Breakout room management.
+- Participant presence system.
+- Authentication and authorization.
+- Organizer Dashboard.
+- Super Admin.
+- Public website.
+- Existing performance utilities.
+- Responsive styles.
+- Existing design tokens.
+- Performance and security documentation.
+
+Pay particular attention to:
+
+- LiveRoom.tsx
+- WebRTC peer management.
+- WebSocket lifecycle.
+- Participant session management.
+- MediaStream acquisition.
+- RTCPeerConnection management.
+- HTMLVideoElement and HTMLAudioElement lifecycle.
+- Event listeners.
+- Timer and interval creation.
+- Animation frames.
+- PDF rendering lifecycle.
+- Whiteboard rendering.
+- Responsive meeting styles.
+
+Create an internal architecture map and dependency map before editing.
+
+Identify:
+- Memory leaks.
+- Duplicate state.
+- Duplicate event listeners.
+- Stale closures.
+- Unnecessary rerenders.
+- Unnecessary media tracks.
+- Duplicate PeerConnections.
+- Unreleased MediaStreams.
+- Unclosed WebSocket connections.
+- Stale participant records.
+- Expensive rendering loops.
+- Heavy dependencies.
+- Duplicated components.
+- Unnecessary background processing.
+
+Do not start randomly rewriting files.
+
+---
+
+# PHASE 2 — CRITICAL PARTICIPANT EXIT AND PRESENCE MANAGEMENT
+
+## 2.1 THE CURRENT PROBLEM
+
+There is a critical issue in VornRoom.
+
+When a participant leaves a meeting, closes a browser tab, disconnects, or navigates away, their participant record sometimes remains in the meeting.
+
+Their camera and media resources may also remain active or continue consuming resources.
+
+This is unacceptable.
+
+Implement a reliable, server-authoritative participant lifecycle system.
+
+The participant must be correctly identified, disconnected, removed, and cleaned up.
+
+## 2.2 EXPLICIT LEAVE — IMMEDIATE CLEANUP
+
+When a participant clicks Leave Meeting:
+
+Perform immediate cleanup.
+
+The sequence must include:
+
+1. Send an authenticated leave event to the server.
+2. Mark the participant as leaving.
+3. Stop all owned local MediaStream tracks.
+4. Release camera hardware.
+5. Release microphone hardware.
+6. Stop active screen-sharing tracks.
+7. Close the participant's RTCPeerConnections.
+8. Remove remote audio/video elements owned by the session.
+9. Detach MediaStreams from HTML media elements.
+10. Clear all participant-specific event listeners.
+11. Cancel active animation frames.
+12. Clear timers and intervals.
+13. Cancel pending asynchronous media operations where possible.
+14. Clear temporary negotiation queues.
+15. Clear stale references.
+16. Unregister room-specific WebSocket handlers.
+17. Remove the participant from active room state.
+18. Redirect the user safely after cleanup.
+
+The server must immediately remove the user's active participant record and notify the remaining participants.
+
+Do not merely hide the participant's video tile.
+
+Do not leave hidden MediaStreams running.
+
+Do not leave a PeerConnection active after the participant has left.
+
+Do not let cleanup failures silently prevent the remaining cleanup steps.
+
+Use independent, exception-safe cleanup operations.
+
+## 2.3 NETWORK DISCONNECTION — 15-SECOND GRACE PERIOD
+
+Use exactly a 15-second disconnect grace period.
+
+Behavior:
+
+- When a participant unexpectedly loses connection, mark them as temporarily disconnected.
+- Start a 15-second server-side expiration period.
+- During this period, allow reconnection using the correct authenticated session identity.
+- If the participant reconnects within 15 seconds, restore their membership without creating duplicate participant records.
+- If the 15-second period expires, remove the participant completely.
+- Notify remaining participants.
+- Close stale PeerConnections.
+- Clean up all server-side presence references.
+- Release associated resources.
+
+Do not remove a participant immediately after an accidental short network interruption.
+
+Do not leave disconnected participants indefinitely.
+
+### Server-authoritative presence
+
+Implement a reliable heartbeat or presence lease.
+
+The server must be authoritative.
+
+Do not rely exclusively on:
+- JavaScript beforeunload.
+- Browser pagehide.
+- Client-side timers.
+- WebSocket close events.
+- React component unmounting.
+
+These events are not guaranteed to execute in every failure scenario.
+
+Use:
+- Authenticated WebSocket presence.
+- Heartbeat timestamps.
+- A 15-second expiration mechanism.
+- Safe participant session identifiers.
+- Connection generation identifiers.
+- Room membership validation.
+
+When processing a stale socket close event, ensure that it cannot delete a newer successfully reconnected session.
+
+Avoid duplicate expiration timers and race conditions.
+
+Explicit Leave must bypass the 15-second grace period.
+
+Unexpected disconnection must use the 15-second grace period.
+
+## 2.4 BROWSER AND REACT LIFECYCLE
+
+Support:
+
+- Manual exit.
+- Browser tab close.
+- Page navigation.
+- Browser refresh.
+- Network loss.
+- Browser crash recovery.
+- Device sleep.
+- Mobile backgrounding.
+- WebSocket reconnect.
+- React component unmount.
+- Session expiration.
+
+Use pagehide and best-effort signaling where appropriate, but preserve the server-side heartbeat as the authoritative fallback.
+
+Be especially careful with React Strict Mode and development mount/unmount cycles.
+
+Do not accidentally stop legitimate media streams during normal component rerenders or development lifecycle checks.
+
+---
+
+# PHASE 3 — CAMERA AND MICROPHONE RESOURCE MANAGEMENT
+
+## 3.1 CAMERA MUST BE PHYSICALLY RELEASED WHEN DISABLED
+
+This is a mandatory requirement.
+
+When the user turns their camera OFF:
+
+- Stop the actual local camera MediaStreamTrack.
+- Release the camera device.
+- Make the camera's hardware indicator turn off where the operating system and device expose such an indicator.
+- Update the outgoing video sender appropriately.
+- Notify other participants that the camera is disabled.
+- Display the correct camera-off avatar state.
+- Preserve the audio connection.
+
+Do not only set CSS display to none.
+
+Do not only set the video element's `srcObject` to null.
+
+Do not merely hide the camera tile.
+
+Do not leave the physical camera track running in the background.
+
+Use the existing RTCRtpSender and RTCRtpTransceiver correctly.
+
+Where supported, detach the outgoing video track with `replaceTrack(null)` before stopping the old track.
+
+Do not unnecessarily destroy the entire PeerConnection.
+
+Do not break the audio sender.
+
+## 3.2 TURN CAMERA BACK ON
+
+When the user enables the camera:
+
+1. Request a fresh camera stream.
+2. Respect browser permission behavior.
+3. Verify the new track is live and enabled.
+4. Reuse the appropriate existing video sender/transceiver when possible.
+5. Replace or attach the new track correctly.
+6. Update remote participants.
+7. Update local preview.
+8. Update camera state.
+9. Handle rejected permissions and device errors.
+10. Avoid duplicate camera tracks.
+
+Preserve the stable audio connection.
+
+If a compatible sender cannot accept the new track, perform the minimum necessary safe renegotiation.
+
+Do not create additional video senders every time the camera is toggled.
+
+## 3.3 MICROPHONE
+
+Preserve correct microphone behavior.
+
+When the microphone is muted:
+- Prevent microphone audio transmission.
+- Preserve the rest of the connection.
+- Do not affect other participants.
+- Avoid unnecessary duplicate audio tracks.
+
+When the participant leaves the session, stop and release the microphone track.
+
+## 3.4 SCREEN SHARING
+
+Preserve existing screen-sharing functionality.
+
+When screen sharing starts:
+- Correctly attach the screen video track.
+- Maintain the appropriate audio behavior.
+- Preserve the local camera state separately.
+
+When screen sharing ends:
+- Stop screen-capture tracks.
+- Restore the camera sender if the camera is enabled.
+- Release unused screen-sharing resources.
+- Avoid duplicate senders.
+
+Do not confuse camera-off state with screen-sharing state.
+
+---
+
+# PHASE 4 — MASSIVE CPU, GPU AND MEMORY OPTIMIZATION
+
+This is one of the most important requirements.
+
+The live classroom currently uses too many resources.
+
+Optimize the actual rendering and media architecture instead of only changing CSS.
+
+## 4.1 VIDEO RENDERING
+
+Audit all local and remote video elements.
+
+Requirements:
+
+- Avoid unnecessary video element creation.
+- Avoid duplicate MediaStreams.
+- Avoid repeated assignment of the same `srcObject`.
+- Reuse existing video components where possible.
+- Correctly clean up removed participant elements.
+- Prevent video elements from remaining active after a session ends.
+- Avoid unnecessary decoding and rendering.
+- Use stable React keys.
+- Prevent every participant update from rerendering the entire video grid.
+
+Use appropriate:
+- `playsInline`.
+- `autoPlay`.
+- `muted` for local preview where appropriate.
+- Object-fit settings.
+- Visibility handling.
+- Video element lifecycle management.
+
+Do not make audio dependent on video tile visibility.
+
+Preserve remote audio reception even when video tiles are hidden.
+
+## 4.2 ADAPTIVE VIDEO QUALITY
+
+Implement a measurable adaptive video quality strategy.
+
+Consider:
+
+- Device performance.
+- Available CPU capacity where measurable.
+- Screen dimensions.
+- Actual displayed video tile size.
+- Network conditions.
+- Packet loss.
+- Available bitrate.
+- Current presentation mode.
+- Whether a participant is actively visible.
+
+For smaller video tiles, avoid unnecessarily transmitting and rendering high-resolution video.
+
+Use appropriate capture constraints and RTCRtpSender encoding parameters where supported.
+
+Adapt:
+- Resolution.
+- Frame rate.
+- Bitrate.
+- Encoding scale.
+
+Do not blindly lower quality for every participant.
+
+The active speaker or primary presenter can receive higher visual priority where the existing architecture supports it.
+
+When bandwidth or device performance declines, lower video quality progressively.
+
+Restore quality when conditions improve.
+
+Do not introduce unstable rapid quality switching.
+
+Use hysteresis and sensible adjustment intervals.
+
+Preserve audio quality when video quality is reduced.
+
+IMPORTANT:
+
+Do not pretend that stopping an offscreen HTML video element automatically prevents all decoding and network costs.
+
+Apply only browser-supported optimizations and verify them with actual statistics.
+
+Do not change network subscription architecture without understanding the existing peer topology.
+
+Do not break mesh WebRTC connections.
+
+## 4.3 ELIMINATE UNNECESSARY RENDERING
+
+Inspect expensive rendering and animation paths.
+
+Prevent:
+- Repeated full dashboard rendering.
+- Full participant grid rerenders for one participant's status update.
+- Excessive React state updates.
+- High-frequency polling.
+- Unnecessary layout measurements.
+- Infinite animation loops.
+- Unnecessary canvas redraws.
+- Repeated PDF page rendering.
+- Unnecessary DOM manipulation.
+- Duplicate WebSocket subscriptions.
+
+Use:
+- Isolated component state.
+- Stable callbacks.
+- Memoization where measurable.
+- Proper virtualization.
+- Efficient event subscriptions.
+- Batched state updates.
+- Proper canvas invalidation.
+- Efficient ResizeObserver usage.
+- IntersectionObserver where appropriate.
+
+Do not blindly wrap every component in React.memo.
+
+Optimize actual bottlenecks.
+
+## 4.4 TIMER AND BACKGROUND TASK MANAGEMENT
+
+Audit all:
+- setInterval.
+- setTimeout.
+- requestAnimationFrame.
+- requestVideoFrameCallback.
+- WebSocket heartbeat loops.
+- Connection monitoring tasks.
+- getStats polling.
+- PDF rendering tasks.
+- Canvas loops.
+
+Every timer and callback must have a clear owner and cleanup strategy.
+
+Do not create multiple monitoring loops for the same peer.
+
+Do not run unnecessary high-frequency statistics collection.
+
+Use sensible intervals.
+
+Pause nonessential visual work when the page is hidden.
+
+Maintain necessary connection and media behavior during supported background states.
+
+## 4.5 PDF AND WHITEBOARD PERFORMANCE
+
+Preserve all PDF and whiteboard functionality.
+
+Reduce:
+- Unnecessary canvas rendering.
+- Duplicate drawing operations.
+- Full-page redraws for small annotation changes.
+- Unnecessary PDF.js worker activity.
+- Repeated rendering of invisible pages.
+- Unnecessary high-resolution canvases.
+
+Render only what is necessary.
+
+Cancel obsolete rendering tasks.
+
+Preserve document-relative annotation coordinates.
+
+Preserve real-time synchronization.
+
+Do not degrade the visual sharpness of the document unnecessarily.
+
+---
+
+# PHASE 5 — COMPLETE MINIMAL MEETING UI REDESIGN
+
+Completely redesign the live meeting interface.
+
+The current meeting UI is too crowded.
+
+There are too many buttons and options visible at once, and the controls are not sufficiently organized.
+
+I want a clean, simple, intuitive experience inspired by the usability principles of Google Meet.
+
+Do not copy Google's design.
+
+Create an original VornRoom meeting experience.
+
+## 5.1 DESIGN PHILOSOPHY
+
+The meeting room must prioritize:
+
+1. Presentation and shared content.
+2. People and active speakers.
+3. Essential meeting controls.
+4. Additional tools only when necessary.
+
+The interface should feel calm, premium, modern, minimal, and effortless.
+
+Remove unnecessary visual clutter.
+
+Do not place every possible feature on the main screen.
+
+Do not show every control simultaneously.
+
+Organize secondary functions into logical menus, panels, and contextual sections.
+
+## 5.2 DESKTOP MEETING LAYOUT
+
+Create a clean desktop structure.
+
+### Top area
+
+Display only relevant information:
+
+- Session name.
+- Session status.
+- Compact participant count.
+- Connection quality indicator.
+- A small number of relevant contextual actions.
+
+Avoid an oversized header.
+
+### Main stage
+
+This is the most important area.
+
+The presentation or shared document should receive the majority of available space when active.
+
+When no document or screen is shared, provide an elegant and balanced video layout.
+
+Support:
+
+- Active speaker.
+- Grid.
+- Focused presenter.
+- PDF presentation.
+- Screen sharing.
+- Whiteboard.
+
+Avoid wasting space on empty panels.
+
+### Bottom control bar
+
+Keep only essential controls visible.
+
+Recommended controls:
+
+- Microphone.
+- Camera.
+- Share screen.
+- Leave meeting.
+
+Secondary features should be grouped into contextual menus.
+
+Examples:
+
+**People**
+- Participant list.
+- Invite information.
+- Waiting room.
+- Moderation options.
+
+**Communication**
+- Chat.
+- Q&A.
+- Polls.
+
+**Workspace**
+- PDF.
+- Whiteboard.
+- Shared files.
+
+**More**
+- Recording.
+- Layout settings.
+- Audio/video settings.
+- Additional session tools.
+
+Only show tools that the current user is authorized to use.
+
+Do not display irrelevant or unavailable actions.
+
+### Responsive side panels
+
+Chat, participants, and other contextual panels should open as organized side panels.
+
+Allow the main stage to adapt intelligently.
+
+Panels must never permanently squeeze the presentation to an unusable size.
+
+---
+
+# PHASE 6 — MOBILE MEETING EXPERIENCE
+
+Mobile UI must be dramatically simpler.
+
+Use Google Meet as a usability reference, not a visual replica.
+
+## 6.1 MOBILE MAIN SCREEN
+
+On mobile, show:
+
+- Main presentation or speaker.
+- Small and readable participant previews.
+- Compact meeting information.
+- Essential controls.
+
+Avoid large headers and unnecessary navigation.
+
+## 6.2 BOTTOM CONTROL BAR
+
+Keep the main controls accessible at all times:
+
+- Microphone.
+- Camera.
+- Leave meeting.
+
+Use a More menu for secondary functionality.
+
+The More menu must organize actions into groups.
+
+Do not show ten or fifteen buttons directly on the mobile screen.
+
+Use touch-friendly controls.
+
+Support:
+- Safe-area insets.
+- Portrait.
+- Landscape.
+- Small screens.
+- iPhone.
+- Android.
+- Tablets.
+
+Prevent controls from covering shared documents or important content.
+
+## 6.3 MOBILE SECONDARY PANELS
+
+Use simple and intuitive bottom sheets or drawers for:
+
+- Participants.
+- Chat.
+- Q&A.
+- Polls.
+- Shared content.
+- Settings.
+- Other tools.
+
+Ensure only one major contextual panel is open at a time unless there is a compelling interaction reason.
+
+Provide intuitive close and back behavior.
+
+---
+
+# PHASE 7 — PREMIUM VORNROOM VISUAL IDENTITY
+
+Create a distinctive VornRoom visual design.
+
+The desired direction is:
+
+**Graphite + Cold Plum + Ambient Violet.**
+
+A dark, atmospheric, extremely minimal and premium meeting environment.
+
+The room should feel cool, sophisticated, cinematic, and calm.
+
+## 7.1 COLOR PALETTE
+
+Use:
+
+- Deep graphite.
+- Near-black surfaces.
+- Deep plum.
+- Muted plum.
+- Cold violet.
+- A restrained VornRoom primary accent.
+
+Suggested starting colors:
+
+```css
+--meeting-bg: #101014;
+--meeting-surface: #17151D;
+--meeting-surface-elevated: #211B27;
+
+--vornroom-plum: #502D55;
+--vornroom-primary: #935073;
+
+--ambient-violet: #756080;
+--ambient-plum: #49334F;
+
+--meeting-text: #F5F1F6;
+--meeting-muted: #A49BAA;
+```
+
+These values are initial design tokens.
+
+Refine them where useful while retaining VornRoom's recognizable brand identity.
+
+Do not use a rainbow RGB aesthetic.
+
+Do not introduce excessive neon colors.
+
+Use one coherent cool color family.
+
+## 7.2 AMBIENT LIGHTING EFFECT
+
+I want a subtle moving light effect in the meeting background.
+
+The effect should feel like a restrained shader-inspired ambient reflection.
+
+The visual should:
+
+- Move very slowly.
+- Use dark plum and cold violet tones.
+- Reflect softly on the surfaces of selected cards.
+- Create subtle depth.
+- Remain barely noticeable.
+- Never distract from documents or video content.
+
+Implement this efficiently.
+
+Prefer:
+- CSS pseudo-elements.
+- Radial gradients.
+- Carefully controlled opacity.
+- Transform-based movement.
+- A small number of compositing layers.
+
+Avoid:
+- Full-screen WebGL.
+- Heavy Three.js shaders.
+- Continuous canvas rendering.
+- Large animated blur regions.
+- Multiple expensive backdrop filters.
+- Excessive box shadows.
+- GPU-heavy distortion effects.
+
+The animation must use transform and opacity where possible.
+
+Respect `prefers-reduced-motion`.
+
+Disable or significantly reduce effects in Low and Ultra performance tiers.
+
+Static fallback must look equally polished.
+
+The ambient effect should feel alive, but the application must remain extremely lightweight.
+
+## 7.3 CARDS AND PANELS
+
+Use:
+
+- Subtle surfaces.
+- Thin borders.
+- Restrained reflections.
+- Low-intensity shadows.
+- Carefully controlled radius.
+- Clear visual hierarchy.
+
+Do not put unnecessary cards inside cards.
+
+Do not use excessive glassmorphism.
+
+Make the meeting UI elegant through spacing, alignment, and restrained contrast.
+
+---
+
+# PHASE 8 — PERSONAL MEETING WORKSPACE CUSTOMIZATION
+
+Implement a complete personal meeting layout customization system.
+
+This is a core feature.
+
+Every user must be able to customize their own meeting interface without affecting other participants.
+
+## 8.1 PERSONAL LAYOUT PRESETS
+
+Provide a small collection of professionally designed presets:
+
+1. Presentation Focus.
+2. Speaker Focus.
+3. Gallery View.
+4. PDF + Participants.
+5. Compact Workspace.
+
+Each preset must have an intentional layout and work across screen sizes.
+
+## 8.2 CUSTOM LAYOUT MODE
+
+Users must be able to enter a simple Customize Layout mode.
+
+In this mode:
+
+- Drag panels to different supported positions.
+- Resize supported panels.
+- Hide nonessential panels.
+- Restore hidden panels.
+- Adjust presentation space.
+- Adjust participant panel size.
+- Rearrange chat and supporting panels.
+- Save the personal arrangement.
+- Reset to a default layout.
+
+The customization experience must be visual and intuitive.
+
+Use clear drag handles and resize handles.
+
+Do not make the entire panel draggable because this can interfere with its controls.
+
+Use dedicated interaction handles.
+
+## 8.3 PREVENT LAYOUT CONFLICTS
+
+This is a strict engineering requirement.
+
+Implement layout constraints:
+
+- Minimum panel widths.
+- Minimum panel heights.
+- Maximum panel sizes.
+- Valid grid positions.
+- No overlapping critical controls.
+- No hidden Leave Meeting button.
+- No inaccessible microphone or camera controls.
+- No document clipping.
+- No broken PDF aspect ratio.
+- No impossible layouts on small screens.
+
+Use CSS Grid or another stable layout engine.
+
+Avoid arbitrary absolute positioning.
+
+When space becomes insufficient, automatically reflow panels.
+
+## 8.4 PDF AND PRESENTATION CUSTOMIZATION
+
+Users should be able to allocate more space to the PDF viewer.
+
+For example:
+
+- Expand PDF stage.
+- Reduce participant sidebar.
+- Hide chat.
+- Restore participant thumbnails.
+- Change the proportions of available panels.
+
+This must not modify:
+
+- PDF document coordinates.
+- Annotation positions.
+- Zoom calculations.
+- Synchronized presentation state.
+- Whiteboard persistence.
+
+The existing Independent View behavior must remain intact.
+
+Personal layout customization must not broadcast changes to other participants.
+
+A participant resizing their PDF panel must never change another participant's PDF panel size.
+
+## 8.5 LOCAL PREFERENCE STORAGE
+
+Save personal layouts locally using localStorage.
+
+Preferences include:
+
+- Selected layout preset.
+- Panel visibility.
+- Panel order.
+- Panel dimensions.
+- Sidebar preferences.
+- Meeting visual preferences.
+
+Scope the saved settings appropriately to the authenticated user and device.
+
+Use versioned preference structures.
+
+Validate stored values before applying them.
+
+Gracefully recover from corrupted or outdated stored preferences.
+
+Do not store sensitive information.
+
+Do not persist live MediaStreams or session credentials.
+
+Do not synchronize local layouts through WebSocket.
+
+Other participants must never receive or be affected by another user's personal layout configuration.
+
+## 8.6 MOBILE CUSTOMIZATION
+
+On mobile, provide a simplified customization experience.
+
+Allow appropriate panel ordering and visibility changes.
+
+Do not force a complex freeform desktop resizing system onto a small touchscreen.
+
+Preserve comfortable navigation and clear document presentation.
+
+---
+
+# PHASE 9 — HOST DEPARTURE BEHAVIOR
+
+The host leaving must NOT automatically terminate the meeting.
+
+Use the following behavior:
+
+- The host can leave the meeting.
+- The session remains active.
+- Remaining participants stay connected.
+- The meeting UI remains functional.
+- The session must not be automatically destroyed solely because its original host left.
+- Participants retain their existing permissions.
+- Rejoining the session allows the original host to recover their authorized role where applicable.
+- The server continues validating all meeting actions.
+
+Do not silently assign Super Admin or host privileges to an ordinary participant.
+
+Do not weaken moderation authorization.
+
+If the existing system supports co-hosts or moderators, preserve their current roles.
+
+The host departure must not cause:
+- Room-wide media disconnection.
+- Unexpected participant removal.
+- Meeting closure.
+- PDF presentation corruption.
+- Whiteboard interruption.
+- Loss of persistent session information.
+
+When the host leaves, the meeting should continue in a stable participant-controlled state.
+
+---
+
+# PHASE 10 — FULL APPLICATION PERFORMANCE OPTIMIZATION
+
+Do not optimize only the meeting room.
+
+Audit the entire website.
+
+This includes:
+
+- Public website.
+- Authentication.
+- Organizer Dashboard.
+- Sessions.
+- Members.
+- Roles.
+- Attendance.
+- Recordings.
+- Billing.
+- API Management.
+- Audit Logs.
+- Super Admin.
+- PDF library.
+- Whiteboard.
+- Help pages.
+- Every other existing route.
+
+The objective is to make the entire VornRoom codebase as lightweight and maintainable as reasonably possible.
+
+## 10.1 CODE SIMPLIFICATION
+
+Review existing source code and identify:
+
+- Unnecessarily complex implementations.
+- Duplicate utilities.
+- Dead code.
+- Unused imports.
+- Unused components.
+- Duplicate CSS.
+- Repeated computations.
+- Unnecessary state.
+- Excessive abstraction.
+- Overly large components.
+- Unnecessary dependencies.
+
+Where an implementation can be made simpler, safer, and faster, refactor it.
+
+Prefer straightforward, readable TypeScript.
+
+Do not introduce clever abstractions that make maintenance harder.
+
+Do not rewrite stable code merely to change its appearance.
+
+Simplify only when correctness and maintainability are preserved.
+
+## 10.2 DEPENDENCY AND BUNDLE OPTIMIZATION
+
+Audit dependencies.
+
+- Remove unused packages.
+- Replace heavy dependencies only when there is a meaningful measured benefit.
+- Use tree-shaking.
+- Lazy-load heavy features.
+- Split routes.
+- Split PDF and media modules.
+- Prevent unnecessary admin modules from loading on public pages.
+- Avoid loading heavy libraries before their relevant feature is opened.
+
+Preserve current functionality.
+
+## 10.3 FRONTEND RENDERING
+
+Optimize React rendering.
+
+Use appropriate:
+- Memoization.
+- Local state isolation.
+- Context separation.
+- Virtualized lists.
+- Efficient event handling.
+- Stable callbacks.
+- Lazy mounting.
+- Component boundaries.
+
+Do not blindly memoize everything.
+
+Measure rendering costs.
+
+## 10.4 RESPONSIVE PERFORMANCE
+
+Ensure the application works efficiently on:
+
+- Low-end Android devices.
+- Older iPhones.
+- Tablets.
+- Low-power laptops.
+- Integrated GPUs.
+- Standard desktops.
+- Ultra-wide displays.
+- High-resolution displays.
+
+Avoid unnecessary high-resolution rendering on small screens.
+
+Use responsive assets.
+
+Avoid layout shifts.
+
+Use efficient CSS.
+
+## 10.5 ADAPTIVE PERFORMANCE PROFILES
+
+Preserve and improve the existing performance tiers:
+
+- Ultra.
+- Low.
+- Balanced.
+- High.
+- Auto.
+
+The meeting experience should automatically reduce expensive visual effects when a device cannot handle them.
+
+Do not remove existing settings.
+
+Keep the application functional in all modes.
+
+---
+
+# PHASE 11 — RESPONSIVE DESIGN
+
+Every redesigned component must work properly at:
+
+- 320px.
+- 360px.
+- 375px.
+- 390px.
+- 414px.
+- 430px.
+- 600px.
+- 768px.
+- 820px.
+- 1024px.
+- 1280px.
+- 1366px.
+- 1440px.
+- 1920px.
+- 2560px.
+- 3440px.
+
+Support:
+- Portrait.
+- Landscape.
+- Mobile browsers.
+- Tablets.
+- Laptop browsers.
+- Desktop monitors.
+- Ultra-wide displays.
+- Smart TV browsers where supported.
+
+Prevent:
+- Horizontal overflow.
+- Overlapping controls.
+- Clipped menus.
+- Tiny touch targets.
+- Unusable sidebars.
+- Broken document aspect ratios.
+- Unreadable participant names.
+
+Maintain RTL and LTR compatibility.
+
+Preserve proper Persian typography.
+
+Respect safe-area insets.
+
+Use responsive Grid and Flexbox layouts.
+
+---
+
+# PHASE 12 — SECURITY AND BACKEND PROTECTION
+
+The changes must preserve VornRoom's existing architecture.
+
+PostgreSQL remains the persistent database.
+
+Preserve:
+- Authentication.
+- Authorization.
+- Organization isolation.
+- Room permissions.
+- Breakout Room isolation.
+- WebRTC signaling security.
+- PDF access controls.
+- Annotation persistence.
+- Payments.
+- Super Admin security.
+- API authorization.
+
+Do not introduce client-side authorization as a replacement for server enforcement.
+
+Do not trust the participant's browser to decide who is in a room.
+
+Participant cleanup and role validation must be server-authoritative.
+
+Preserve existing API response structures and event contracts where possible.
+
+When extending WebSocket messages, maintain compatibility and validate every event on the server.
+
+Do not introduce unnecessary database migrations.
+
+For local layout customization, use localStorage rather than PostgreSQL.
+
+Only change database schemas if there is a documented and genuinely necessary reason.
+
+Avoid weakening the working audio/video architecture.
+
+---
+
+# PHASE 13 — TESTING AND VALIDATION
+
+Perform actual testing.
+
+Do not simply inspect the code and claim success.
+
+## A. Participant cleanup tests
+
+1. Participant clicks Leave.
+2. Participant closes browser tab.
+3. Participant loses internet.
+4. Participant reconnects within 15 seconds.
+5. Participant does not reconnect within 15 seconds.
+6. Participant refreshes the browser.
+7. Browser crashes.
+8. Mobile device goes into background.
+9. Host leaves the meeting.
+10. Host rejoins.
+
+Verify the expected participant state and resource cleanup.
+
+## B. Camera and microphone tests
+
+1. Camera starts.
+2. Camera turns off.
+3. Verify the physical camera device is released.
+4. Verify the operating system camera indicator turns off where supported.
+5. Microphone continues working.
+6. Camera turns on again.
+7. No duplicate video track exists.
+8. Camera permissions are handled correctly.
+9. Microphone is released on leaving.
+10. Screen-sharing resources are released.
+
+## C. WebRTC tests
+
+Preserve correct bidirectional media transmission.
+
+Test:
+- Two participants.
+- Four participants.
+- Different browser tabs.
+- Different devices.
+- Different networks where available.
+- Disconnection and reconnection.
+- Camera toggling.
+- Microphone toggling.
+- Screen-sharing transitions.
+
+Verify actual incoming and outgoing RTP statistics.
+
+## D. Layout customization tests
+
+1. Select Presentation Focus.
+2. Select Gallery View.
+3. Enter Customize Layout.
+4. Move the PDF panel.
+5. Resize the PDF panel.
+6. Resize the participant area.
+7. Hide chat.
+8. Restore chat.
+9. Reset the layout.
+10. Refresh the page.
+11. Verify settings persist locally.
+12. Open the same account in a different browser.
+13. Verify another participant's layout remains unchanged.
+14. Verify that no customization breaks PDF annotations or document coordinates.
+
+## E. Responsive tests
+
+Test all major layouts on mobile, tablet, laptop, desktop, and ultra-wide sizes.
+
+## F. Performance tests
+
+Measure:
+- CPU where measurable.
+- GPU where measurable.
+- JavaScript heap.
+- Media track count.
+- PeerConnection count.
+- Video rendering cost.
+- Number of React rerenders.
+- Initial bundle size.
+- Route-specific bundle size.
+- Lighthouse performance.
+- Layout shifts.
+- Memory usage before and after leaving a meeting.
+
+Do not invent GPU or CPU measurements if the environment does not expose them.
+
+Clearly distinguish measured results from estimates.
+
+---
+
+# PHASE 14 — IMPLEMENTATION WORKFLOW
+
+Work in these phases:
+
+### Phase 1 — Full Repository Audit
+
+Map all modules and identify real problems.
+
+### Phase 2 — Media Lifecycle Repair
+
+Implement reliable presence, cleanup, camera release, microphone cleanup, and screen-sharing cleanup.
+
+### Phase 3 — CPU/GPU Optimization
+
+Optimize video rendering, adaptive media quality, React rendering, timers, animations, and resource ownership.
+
+### Phase 4 — Meeting Design System
+
+Create the new meeting color palette, design tokens, buttons, panels, controls, and component hierarchy.
+
+### Phase 5 — Desktop Meeting Redesign
+
+Implement the new minimal desktop experience.
+
+### Phase 6 — Mobile Meeting Redesign
+
+Create the compact, simple, Google Meet-inspired mobile experience.
+
+### Phase 7 — Personal Layout Customization
+
+Implement presets, custom panel positioning, resizing, local persistence, and safe responsive constraints.
+
+### Phase 8 — Whole Website Optimization
+
+Review all other pages and simplify code where beneficial.
+
+### Phase 9 — Complete Validation
+
+Run builds, tests, and the actual media and lifecycle scenarios.
+
+Do not stop after completing one phase if the remaining work is part of this task.
+
+---
+
+# PHASE 15 — ABSOLUTE RULES
+
+1. Do not remove existing product features.
+2. Do not replace real functionality with mock controls.
+3. Do not weaken security.
+4. Do not break PostgreSQL.
+5. Do not break WebRTC.
+6. Do not break audio.
+7. Do not break video.
+8. Do not break PDF presentation.
+9. Do not break whiteboard synchronization.
+10. Do not break Breakout Rooms.
+11. Do not break Super Admin.
+12. Do not break existing API contracts unnecessarily.
+13. Do not introduce unnecessary dependencies.
+14. Do not add expensive visual effects.
+15. Do not store personal layout configuration on the server.
+16. Do not allow personal layout changes to affect other users.
+17. Do not allow a participant to remain indefinitely after disconnecting.
+18. Do not leave camera hardware running after the user disables the camera.
+19. Do not terminate an entire meeting when the host leaves.
+20. Do not claim performance improvements without measurements.
+
+Prioritize:
+
+**Correctness → Resource Cleanup → Performance → Accessibility → Usability → Visual Polish.**
+
+---
+
+# PHASE 16 — FINAL DELIVERY
+
+When finished, provide:
+
+1. Full architecture audit summary.
+2. Root causes of participant persistence.
+3. Media lifecycle fixes.
+4. Camera release implementation.
+5. Microphone and screen-sharing cleanup.
+6. WebRTC changes.
+7. New participant expiration system.
+8. New meeting UI screenshots.
+9. Mobile UI screenshots.
+10. Personal layout customization demonstration.
+11. Full list of modified and added files.
+12. CPU and GPU measurement results where actually available.
+13. Memory usage before and after meeting cleanup.
+14. Before-and-after bundle size.
+15. Lighthouse results.
+16. TypeScript results.
+17. Production build results.
+18. Functional regression test results.
+19. Known limitations and unverified scenarios.
+
+Do not claim any test succeeded unless it was actually executed.
+
+Implement everything directly in the existing repository.
+
+Do not merely provide recommendations or code snippets.
+
+---
+
+# FINAL PRODUCT VISION
+
+VornRoom should become an exceptionally lightweight, premium, minimalist collaborative meeting platform.
+
+The meeting should feel simple from the first second.
+
+The user should immediately understand where to look, what to click, and how to communicate.
+
+The PDF or shared presentation must receive priority.
+
+The meeting controls must be organized rather than overwhelming.
+
+The mobile interface must feel effortless.
+
+The background must have a subtle, cool, ambient plum identity with extremely restrained motion.
+
+Users must be able to arrange their own workspace without affecting anyone else.
+
+Camera, microphone, screen sharing, and all participant resources must be released correctly when no longer needed.
+
+Every part of the application should be questioned for unnecessary complexity, CPU consumption, GPU consumption, memory usage, network traffic, and JavaScript payload.
+
+**Build VornRoom into a clean, fast, reliable, beautifully organized, and production-quality collaboration platform without breaking the technology that already works.**

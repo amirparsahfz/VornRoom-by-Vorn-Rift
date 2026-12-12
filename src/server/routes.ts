@@ -80,6 +80,7 @@ import {
   broadcastToRoom,
   closeAllRoomSockets,
   disconnectParticipant,
+  finalizeExplicitLeave,
   getOnlineMediaStates,
   getRoomPresentationView,
   getSignalingArchitectureStatus,
@@ -1904,6 +1905,9 @@ export function registerRoutes(app: Express) {
             .update(sessionParticipants)
             .set({
               displayName,
+              role,
+              roomCapabilities: capabilities,
+              canDrawWhiteboard: isOrgHost || role === 'moderator' || existing[0].canDrawWhiteboard,
               // A participant the host removed must be admitted again, not re-enter straight away.
               status:
                 existing[0].status === 'joined'
@@ -1982,6 +1986,32 @@ export function registerRoutes(app: Express) {
     }
   });
 
+  // Explicit leave endpoint (supports standard fetch + navigator.sendBeacon keepalive)
+  app.post('/api/rooms/:sessionId/leave', async (req, res) => {
+    try {
+      const headerToken = req.headers['x-room-token'];
+      const bodyToken =
+        req.body && typeof req.body === 'object' && typeof (req.body as Record<string, unknown>)['roomToken'] === 'string'
+          ? String((req.body as Record<string, unknown>)['roomToken'])
+          : '';
+      const rawToken = Array.isArray(headerToken) ? headerToken[0] : headerToken || bodyToken;
+      if (!rawToken) {
+        res.status(401).json({ error: 'Missing room token' });
+        return;
+      }
+      const verified = verifyRoomToken(rawToken);
+      if (!verified || verified.sessionId !== req.params['sessionId']) {
+        res.status(401).json({ error: 'Invalid or expired room token' });
+        return;
+      }
+      await finalizeExplicitLeave(verified.sessionId, verified.participantId, verified.participantKey);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('Explicit room leave error:', error);
+      res.status(500).json({ error: 'Unable to leave session.' });
+    }
+  });
+
   // ICE (STUN/TURN) servers for WebRTC. TURN credentials are only given to authenticated room members.
   app.get('/api/rooms/:sessionId/ice-servers', requireRoomToken, (req: RoomAuthedRequest, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -2017,8 +2047,8 @@ export function registerRoutes(app: Express) {
         .where(eq(sessionParticipants.sessionId, sessionRow.id));
 
       const meRow = participants.find((p) => p.id === roomUser.participantId);
-      if (!meRow || meRow.status === 'removed' || meRow.status === 'banned') {
-        res.status(403).json({ error: 'Access revoked' });
+      if (!meRow || meRow.status === 'removed' || meRow.status === 'banned' || meRow.status === 'left') {
+        res.status(403).json({ error: meRow?.status === 'left' ? 'Left session' : 'Access revoked' });
         return;
       }
       const me = {
@@ -2029,10 +2059,12 @@ export function registerRoutes(app: Express) {
       const mediaStates = getOnlineMediaStates(sessionRow.id);
       const mappedParticipants = participants.map((p) => {
         const key = p.userId ? `u_${p.userId}` : p.guestId || p.id;
+        const ms = mediaStates[key];
         return {
           ...p,
           participantKey: key,
-          ...(mediaStates[key] ?? { isOnline: false, audioEnabled: false, videoEnabled: false, screenSharing: false }),
+          ...(ms ?? { isOnline: false, audioEnabled: false, videoEnabled: false, screenSharing: false }),
+          connectionStatus: ms?.connectionStatus ?? (ms?.isOnline ? 'connected' : 'offline'),
         };
       });
 

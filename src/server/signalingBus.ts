@@ -13,6 +13,7 @@ export interface BusEnvelope {
   participantKey?: string;
   mediaState?: {
     isOnline: boolean;
+    connectionStatus?: 'connected' | 'reconnecting';
     audioEnabled: boolean;
     videoEnabled: boolean;
     screenSharing: boolean;

@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   attendanceSegments,
@@ -13,30 +13,67 @@ import {
 } from '../db/schema.ts';
 import { verifyRoomToken, type RoomTokenPayload } from './security.ts';
 import { signalingBus, type BusEnvelope, type SignalingBusStatus } from './signalingBus.ts';
-import type { PdfFitMode, PresenterDocumentView } from '../shared/types.ts';
+import { DISCONNECT_GRACE_MS, type PdfFitMode, type PresenterDocumentView } from '../shared/types.ts';
 
 interface LiveClient {
   ws: WebSocket;
   token: RoomTokenPayload;
+  connGen: number;
   audioEnabled: boolean;
   videoEnabled: boolean;
   screenSharing: boolean;
   lastMsgAt: number;
+  lastHeartbeatAt: number;
+  explicitLeave: boolean;
+  kickedOrReplaced: boolean;
 }
 
 interface RemotePresenceEntry {
   isOnline: boolean;
+  connectionStatus?: 'connected' | 'reconnecting';
   audioEnabled: boolean;
   videoEnabled: boolean;
   screenSharing: boolean;
   updatedAt: number;
 }
 
+interface GraceTimerEntry {
+  timer: ReturnType<typeof setTimeout>;
+  connGen: number;
+  sessionId: string;
+  participantId: string;
+  participantKey: string;
+  disconnectedAt: number;
+}
+
 const PRESENCE_TTL_MS = 90_000;
+let nextConnGen = 1;
 const roomClients = new Map<string, Map<string, LiveClient>>();
 const remotePresence = new Map<string, Map<string, RemotePresenceEntry>>();
+const graceTimers = new Map<string, GraceTimerEntry>();
 const roomPresentationViews = new Map<string, PresenterDocumentView | null>();
 const roomViewPersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function graceKeyFor(sessionId: string, participantKey: string): string {
+  return `${sessionId}:${participantKey}`;
+}
+
+function clearGraceTimer(sessionId: string, participantKey: string) {
+  const key = graceKeyFor(sessionId, participantKey);
+  const existing = graceTimers.get(key);
+  if (existing) {
+    clearTimeout(existing.timer);
+    graceTimers.delete(key);
+  }
+}
+
+export function getDisconnectGraceMs(): number {
+  const override = Number(process.env['VORN_DISCONNECT_GRACE_MS']);
+  if (Number.isFinite(override) && override >= 500 && override <= 60_000) {
+    return Math.trunc(override);
+  }
+  return DISCONNECT_GRACE_MS;
+}
 
 function resolveParticipantKey(row: { id: string; userId: number | null; guestId: string | null }): string {
   return row.userId ? `u_${row.userId}` : row.guestId || row.id;
@@ -224,9 +261,11 @@ export function sendToParticipant(sessionId: string, participantKey: string, eve
 }
 
 function disconnectParticipantLocal(sessionId: string, participantKey: string, reason: string) {
+  clearGraceTimer(sessionId, participantKey);
   const peers = roomClients.get(sessionId);
   const client = peers?.get(participantKey);
   if (!client) return;
+  client.kickedOrReplaced = true;
   if (client.ws.readyState === WebSocket.OPEN) {
     client.ws.send(JSON.stringify({ event: 'room:kicked', payload: { reason } }));
     client.ws.close(4003, reason);
@@ -235,6 +274,7 @@ function disconnectParticipantLocal(sessionId: string, participantKey: string, r
 }
 
 export function disconnectParticipant(sessionId: string, participantKey: string, reason: string) {
+  clearGraceTimer(sessionId, participantKey);
   disconnectParticipantLocal(sessionId, participantKey, reason);
   remotePresence.get(sessionId)?.delete(participantKey);
   signalingBus.publish({
@@ -247,9 +287,16 @@ export function disconnectParticipant(sessionId: string, participantKey: string,
 }
 
 function closeAllRoomSocketsLocal(sessionId: string) {
+  for (const [gKey, entry] of graceTimers.entries()) {
+    if (entry.sessionId === sessionId) {
+      clearTimeout(entry.timer);
+      graceTimers.delete(gKey);
+    }
+  }
   const peers = roomClients.get(sessionId);
   if (peers) {
     for (const client of peers.values()) {
+      client.kickedOrReplaced = true;
       if (client.ws.readyState === WebSocket.OPEN) {
         client.ws.send(JSON.stringify({ event: 'room:closed', payload: { sessionId } }));
         client.ws.close(4000, 'Session ended');
@@ -272,8 +319,94 @@ export function closeAllRoomSockets(sessionId: string) {
   });
 }
 
+export async function finalizeExplicitLeave(
+  sessionId: string,
+  participantId: string,
+  participantKey: string,
+): Promise<void> {
+  clearGraceTimer(sessionId, participantKey);
+
+  const peers = roomClients.get(sessionId);
+  const activeClient = peers?.get(participantKey);
+  if (activeClient) {
+    activeClient.explicitLeave = true;
+    peers?.delete(participantKey);
+    if (activeClient.ws.readyState === WebSocket.OPEN) {
+      try {
+        activeClient.ws.close(4000, 'Left room');
+      } catch {
+        // already closing
+      }
+    }
+  }
+
+  remotePresence.get(sessionId)?.delete(participantKey);
+  signalingBus.publish({
+    type: 'presence_remove',
+    sessionId,
+    participantKey,
+  });
+
+  try {
+    await db
+      .update(sessionParticipants)
+      .set({
+        status: 'left',
+        handRaised: false,
+        handRaisedAt: null,
+        breakoutRoomId: null,
+      })
+      .where(
+        and(
+          eq(sessionParticipants.id, participantId),
+          eq(sessionParticipants.sessionId, sessionId),
+          inArray(sessionParticipants.status, ['joined', 'waiting']),
+        ),
+      );
+  } catch (err) {
+    console.error('Failed to mark participant left on explicit leave:', err);
+  }
+
+  try {
+    await db
+      .update(attendanceSegments)
+      .set({ leftAt: new Date(), leaveReason: 'left' })
+      .where(
+        and(
+          eq(attendanceSegments.sessionId, sessionId),
+          eq(attendanceSegments.participantKey, participantKey),
+          isNull(attendanceSegments.leftAt),
+        ),
+      );
+  } catch (err) {
+    console.error('Failed to close attendance segment on explicit leave:', err);
+  }
+
+  broadcastToRoom(sessionId, 'peer:left', {
+    participantKey,
+    reason: 'left',
+  });
+  broadcastToRoom(sessionId, 'participants:changed', {
+    participantKey,
+    reason: 'left',
+  });
+  broadcastToRoom(sessionId, 'presence:update', {
+    participantKey,
+    mediaStates: getOnlineMediaStates(sessionId),
+  });
+}
+
 export function getOnlineMediaStates(sessionId: string) {
-  const map: Record<string, { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }> = {};
+  const map: Record<
+    string,
+    {
+      isOnline: boolean;
+      connectionStatus?: 'connected' | 'reconnecting';
+      audioEnabled: boolean;
+      videoEnabled: boolean;
+      screenSharing: boolean;
+    }
+  > = {};
   const now = Date.now();
   const roomRemote = remotePresence.get(sessionId);
   if (roomRemote) {
@@ -285,6 +418,7 @@ export function getOnlineMediaStates(sessionId: string) {
       if (entry.isOnline) {
         map[key] = {
           isOnline: true,
+          connectionStatus: 'connected',
           audioEnabled: entry.audioEnabled,
           videoEnabled: entry.videoEnabled,
           screenSharing: entry.screenSharing,
@@ -292,11 +426,24 @@ export function getOnlineMediaStates(sessionId: string) {
       }
     }
   }
+  for (const entry of graceTimers.values()) {
+    if (entry.sessionId === sessionId) {
+      map[entry.participantKey] = {
+        isOnline: false,
+        connectionStatus: 'reconnecting',
+        audioEnabled: false,
+        videoEnabled: false,
+        screenSharing: false,
+      };
+    }
+  }
   const peers = roomClients.get(sessionId);
   if (peers) {
     for (const [key, client] of peers.entries()) {
+      const open = client.ws.readyState === WebSocket.OPEN;
       map[key] = {
-        isOnline: client.ws.readyState === WebSocket.OPEN,
+        isOnline: open,
+        connectionStatus: open ? 'connected' : 'reconnecting',
         audioEnabled: client.audioEnabled,
         videoEnabled: client.videoEnabled,
         screenSharing: client.screenSharing,
@@ -371,8 +518,8 @@ export function attachWebSocketGateway(server: HttpServer) {
     },
   });
 
-  // Heartbeat: proxies (Railway included) silently drop idle sockets, and half-dead connections
-  // would otherwise keep a participant "online" forever. Ping every 25 s, drop who never answers.
+  // Heartbeat: detect half-dead sockets quickly (10s ping) so unexpected disconnects enter
+  // the authoritative 15-second grace period rather than leaving phantom online states.
   const alive = new WeakMap<WebSocket, boolean>();
   const heartbeat = setInterval(() => {
     for (const client of wss.clients) {
@@ -387,7 +534,7 @@ export function attachWebSocketGateway(server: HttpServer) {
         /* socket closing */
       }
     }
-  }, 25_000);
+  }, 10_000);
   heartbeat.unref();
   wss.on('close', () => clearInterval(heartbeat));
 
@@ -435,7 +582,12 @@ export function attachWebSocketGateway(server: HttpServer) {
         .select()
         .from(sessionParticipants)
         .where(eq(sessionParticipants.id, tokenPayload.participantId));
-      if (!participantRow || participantRow.status === 'removed' || participantRow.status === 'banned') {
+      if (
+        !participantRow ||
+        participantRow.status === 'removed' ||
+        participantRow.status === 'banned' ||
+        participantRow.status === 'left'
+      ) {
         ws.close(4003, 'Access revoked');
         return;
       }
@@ -445,19 +597,30 @@ export function attachWebSocketGateway(server: HttpServer) {
       }
       const peers = roomClients.get(tokenPayload.sessionId)!;
 
-      // Replace duplicate socket for same participantKey cleanly
+      // Cancel any pending unexpected-disconnect grace timer upon reconnect
+      clearGraceTimer(tokenPayload.sessionId, tokenPayload.participantKey);
+
+      // Replace duplicate socket for same participantKey cleanly using monotonic connGen
       const prevClient = peers.get(tokenPayload.participantKey);
-      if (prevClient && prevClient.ws !== ws && prevClient.ws.readyState === WebSocket.OPEN) {
-        prevClient.ws.close(4009, 'Replaced by newer tab');
+      if (prevClient && prevClient.ws !== ws) {
+        prevClient.kickedOrReplaced = true;
+        if (prevClient.ws.readyState === WebSocket.OPEN) {
+          prevClient.ws.close(4009, 'Replaced by newer tab');
+        }
       }
 
+      const connGen = ++nextConnGen;
       const client: LiveClient = {
         ws,
         token: tokenPayload,
+        connGen,
         audioEnabled: false,
         videoEnabled: false,
         screenSharing: false,
         lastMsgAt: 0,
+        lastHeartbeatAt: Date.now(),
+        explicitLeave: false,
+        kickedOrReplaced: false,
       };
       peers.set(tokenPayload.participantKey, client);
       remotePresence.get(tokenPayload.sessionId)?.delete(tokenPayload.participantKey);
@@ -467,6 +630,7 @@ export function attachWebSocketGateway(server: HttpServer) {
         participantKey: tokenPayload.participantKey,
         mediaState: {
           isOnline: true,
+          connectionStatus: 'connected',
           audioEnabled: false,
           videoEnabled: false,
           screenSharing: false,
@@ -528,6 +692,25 @@ export function attachWebSocketGateway(server: HttpServer) {
           const msg = JSON.parse(rawText) as { event: string; payload?: Record<string, unknown> };
           const payload = msg.payload ?? {};
 
+          if (msg.event === 'presence:ping') {
+            client.lastHeartbeatAt = Date.now();
+            alive.set(ws, true);
+            sendLocalParticipant(tokenPayload.sessionId, tokenPayload.participantKey, 'presence:pong', {
+              ts: client.lastHeartbeatAt,
+            });
+            return;
+          }
+
+          if (msg.event === 'room:leave') {
+            client.explicitLeave = true;
+            await finalizeExplicitLeave(
+              tokenPayload.sessionId,
+              tokenPayload.participantId,
+              tokenPayload.participantKey,
+            );
+            return;
+          }
+
           if (msg.event === 'media:state') {
             client.audioEnabled = Boolean(payload['audioEnabled']);
             client.videoEnabled = Boolean(payload['videoEnabled']);
@@ -538,6 +721,7 @@ export function attachWebSocketGateway(server: HttpServer) {
               participantKey: tokenPayload.participantKey,
               mediaState: {
                 isOnline: true,
+                connectionStatus: 'connected',
                 audioEnabled: client.audioEnabled,
                 videoEnabled: client.videoEnabled,
                 screenSharing: client.screenSharing,
@@ -995,15 +1179,55 @@ export function attachWebSocketGateway(server: HttpServer) {
         await messageHandler(queued);
       }
 
-      ws.on('close', async () => {
+      ws.on('close', () => {
         const activePeers = roomClients.get(tokenPayload.sessionId);
-        if (activePeers?.get(tokenPayload.participantKey)?.ws === ws) {
-          activePeers.delete(tokenPayload.participantKey);
-          signalingBus.publish({
-            type: 'presence_remove',
-            sessionId: tokenPayload.sessionId,
-            participantKey: tokenPayload.participantKey,
-          });
+        const current = activePeers?.get(tokenPayload.participantKey);
+        // Guard against stale close events from superseded connections
+        if (!activePeers || !current || current.ws !== ws || current.connGen !== client.connGen) {
+          return;
+        }
+        activePeers.delete(tokenPayload.participantKey);
+
+        if (client.explicitLeave || client.kickedOrReplaced) {
+          return;
+        }
+
+        const gKey = graceKeyFor(tokenPayload.sessionId, tokenPayload.participantKey);
+        clearGraceTimer(tokenPayload.sessionId, tokenPayload.participantKey);
+
+        const graceMs = getDisconnectGraceMs();
+        const disconnectedGen = client.connGen;
+
+        const timer = setTimeout(async () => {
+          const pending = graceTimers.get(gKey);
+          if (!pending || pending.connGen !== disconnectedGen) return;
+          graceTimers.delete(gKey);
+
+          const liveNow = roomClients.get(tokenPayload.sessionId)?.get(tokenPayload.participantKey);
+          if (liveNow && liveNow.ws.readyState === WebSocket.OPEN) {
+            return;
+          }
+
+          try {
+            await db
+              .update(sessionParticipants)
+              .set({
+                status: 'left',
+                handRaised: false,
+                handRaisedAt: null,
+                breakoutRoomId: null,
+              })
+              .where(
+                and(
+                  eq(sessionParticipants.id, tokenPayload.participantId),
+                  eq(sessionParticipants.sessionId, tokenPayload.sessionId),
+                  inArray(sessionParticipants.status, ['joined', 'waiting']),
+                ),
+              );
+          } catch (err) {
+            console.error('Failed to expire participant after disconnect grace window:', err);
+          }
+
           try {
             await db
               .update(attendanceSegments)
@@ -1016,19 +1240,57 @@ export function attachWebSocketGateway(server: HttpServer) {
                 ),
               );
           } catch (err) {
-            console.error('Failed to close attendance segment on WS disconnect:', err);
+            console.error('Failed to close attendance segment on grace timeout:', err);
           }
-          broadcastToRoom(
-            tokenPayload.sessionId,
-            'peer:left',
-            { participantKey: tokenPayload.participantKey },
-            tokenPayload.participantKey,
-          );
+
+          remotePresence.get(tokenPayload.sessionId)?.delete(tokenPayload.participantKey);
+          signalingBus.publish({
+            type: 'presence_remove',
+            sessionId: tokenPayload.sessionId,
+            participantKey: tokenPayload.participantKey,
+          });
+
+          broadcastToRoom(tokenPayload.sessionId, 'peer:left', {
+            participantKey: tokenPayload.participantKey,
+            reason: 'grace_expired',
+          });
+          broadcastToRoom(tokenPayload.sessionId, 'participants:changed', {
+            participantKey: tokenPayload.participantKey,
+            reason: 'disconnect_timeout',
+          });
           broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
             participantKey: tokenPayload.participantKey,
             mediaStates: getOnlineMediaStates(tokenPayload.sessionId),
           });
-        }
+        }, graceMs);
+        timer.unref?.();
+
+        graceTimers.set(gKey, {
+          timer,
+          connGen: disconnectedGen,
+          sessionId: tokenPayload.sessionId,
+          participantId: tokenPayload.participantId,
+          participantKey: tokenPayload.participantKey,
+          disconnectedAt: Date.now(),
+        });
+
+        signalingBus.publish({
+          type: 'presence_remove',
+          sessionId: tokenPayload.sessionId,
+          participantKey: tokenPayload.participantKey,
+        });
+
+        // Notify active peers immediately to tear down broken transport while preserving membership for 15s grace
+        broadcastToRoom(
+          tokenPayload.sessionId,
+          'peer:left',
+          { participantKey: tokenPayload.participantKey, reason: 'reconnecting' },
+          tokenPayload.participantKey,
+        );
+        broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
+          participantKey: tokenPayload.participantKey,
+          mediaStates: getOnlineMediaStates(tokenPayload.sessionId),
+        });
       });
     } catch (err) {
       console.error('WS connection error:', err);
