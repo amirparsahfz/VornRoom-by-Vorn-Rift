@@ -22,7 +22,6 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { formatNumber } from '../shared/i18n.ts';
 import type { WhiteboardDraftState, WhiteboardLaserState, WhiteboardOp } from '../shared/types.ts';
 
@@ -974,9 +973,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       className="flex flex-col h-full gap-2.5 outline-none"
     >
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[16px] fv-glass">
+      <div className="vr-card p-2 sm:p-2.5 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         {/* Drawing & Shape Tools */}
-        <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto sm:overflow-visible fv-palette-scroll max-w-full pb-1 sm:pb-0">
+        <div className="flex items-center gap-1 overflow-x-auto fv-palette-scroll max-w-full pb-1 lg:pb-0">
           {[
             { id: 'select', icon: MousePointer, label: isFa ? 'انتخاب (V)' : 'Select (V)' },
             { id: 'pen', icon: Pen, label: isFa ? 'قلم (P)' : 'Pen (P)' },
@@ -992,74 +991,75 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             const Icon = item.icon;
             const active = tool === item.id;
             return (
-              <motion.button
+              <button
                 key={item.id}
                 type="button"
-                whileTap={{ scale: 0.94 }}
                 disabled={!canDraw}
                 title={item.label}
                 aria-label={item.label}
+                aria-pressed={active}
                 onClick={() => {
                   setTool(item.id as ToolType);
                   setTextEditor(null);
                 }}
-                className={`h-9 px-2.5 rounded-[10px] inline-flex items-center gap-1 text-xs font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 transition-all ${
+                className={`h-9 px-2.5 rounded-[var(--vr-radius-md)] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors ${
                   active
-                    ? 'bg-gradient-to-r from-[#502D55] to-[#935073] text-[#F8F4E9] shadow-sm'
-                    : 'hover:bg-[#502D55]/10 dark:hover:bg-[#F6DBC0]/12 text-[var(--fv-ink)]'
+                    ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] shadow-[var(--vr-shadow-xs)]'
+                    : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden 2xl:inline">{item.label.split(' (')[0]}</span>
-              </motion.button>
+              </button>
             );
           })}
 
-          <motion.button
+          <button
             type="button"
-            whileTap={{ scale: 0.94 }}
             disabled={!canDraw}
+            aria-pressed={tool === 'laser'}
             onClick={() => {
               setTool('laser');
               setTextEditor(null);
             }}
             title={isFa ? 'نشانگر لیزری' : 'Laser Pointer'}
-            className={`h-9 px-2.5 rounded-[10px] text-xs font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 transition-all ${
+            className={`h-9 px-2.5 rounded-[var(--vr-radius-md)] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors ${
               tool === 'laser'
-                ? 'bg-rose-600 text-white'
-                : 'hover:bg-[#502D55]/10 dark:hover:bg-[#F6DBC0]/12'
+                ? 'bg-[var(--vr-danger)] text-white'
+                : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
             }`}
           >
             {isFa ? 'لیزر' : 'Laser'}
-          </motion.button>
+          </button>
         </div>
 
         {/* Style, History, Grid, Pages & Export */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2 overflow-x-auto fv-palette-scroll max-w-full pt-1 border-t border-[var(--vr-border)] lg:border-t-0 lg:pt-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {COLORS.map((c) => (
               <button
                 key={c}
                 type="button"
                 disabled={!canDraw}
                 aria-label={`Color ${c}`}
+                aria-pressed={color === c}
                 onClick={() => setColor(c)}
                 style={{ backgroundColor: c }}
                 className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
-                  color === c ? 'border-[#935073] dark:border-[#F6DBC0] scale-115' : 'border-white dark:border-[#2A152E]'
+                  color === c ? 'border-[var(--vr-focus)] scale-115' : 'border-[var(--vr-surface)] ring-1 ring-[var(--vr-border-strong)]'
                 }`}
               />
             ))}
           </div>
 
           {tool === 'text' ? (
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 shrink-0">
               <select
                 aria-label="Text size"
                 disabled={!canDraw}
                 value={fontSize}
                 onChange={(e) => setFontSize(Number(e.target.value))}
-                className="h-8 px-2 rounded-[8px] vd-surface-input text-xs font-mono-tabular"
+                className="h-8 px-2 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] text-xs font-mono-tabular"
               >
                 <option value={18}>18px</option>
                 <option value={24}>24px</option>
@@ -1070,7 +1070,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                 type="button"
                 onClick={() => setDefaultTextDir((d) => (d === 'rtl' ? 'ltr' : d === 'ltr' ? 'auto' : 'rtl'))}
                 title={isFa ? 'جهت متن' : 'Text direction'}
-                className="h-8 px-2 rounded-[8px] vd-surface-input text-xs inline-flex items-center gap-1 cursor-pointer"
+                className="h-8 px-2 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] text-xs inline-flex items-center gap-1 cursor-pointer"
               >
                 {defaultTextDir === 'ltr' ? <AlignLeft className="w-3.5 h-3.5" /> : <AlignRight className="w-3.5 h-3.5" />}
                 <span>{defaultTextDir.toUpperCase()}</span>
@@ -1082,7 +1082,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
               disabled={!canDraw}
               value={strokeWidth}
               onChange={(e) => setStrokeWidth(Number(e.target.value))}
-              className="h-8 px-2 rounded-[8px] vd-surface-input text-xs font-mono-tabular"
+              className="h-8 px-2 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] text-xs font-mono-tabular shrink-0"
             >
               <option value={2}>2px</option>
               <option value={3}>3px</option>
@@ -1096,7 +1096,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
               type="button"
               onClick={handleDeleteSelected}
               title={isFa ? 'حذف' : 'Delete selected'}
-              className="h-8 px-2 rounded-[8px] bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs inline-flex items-center gap-1 cursor-pointer"
+              className="h-8 px-2.5 rounded-[var(--vr-radius-sm)] bg-[var(--vr-danger-soft)] text-[var(--vr-danger)] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{isFa ? 'حذف' : 'Delete'}</span>
@@ -1108,7 +1108,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             disabled={!canDraw || shapes.length === 0}
             onClick={handleUndo}
             title={isFa ? 'برگشت' : 'Undo'}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-[8px] hover:bg-[#502D55]/10 dark:hover:bg-[#F6DBC0]/12 disabled:opacity-40 cursor-pointer"
+            className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-[var(--vr-radius-sm)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] disabled:opacity-40 cursor-pointer"
           >
             <Undo2 className="w-4 h-4" />
           </button>
@@ -1117,7 +1117,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             disabled={!canDraw || localRedoStack.length === 0}
             onClick={handleRedo}
             title={isFa ? 'جلو' : 'Redo'}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-[8px] hover:bg-[#502D55]/10 dark:hover:bg-[#F6DBC0]/12 disabled:opacity-40 cursor-pointer"
+            className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-[var(--vr-radius-sm)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] disabled:opacity-40 cursor-pointer"
           >
             <Redo2 className="w-4 h-4" />
           </button>
@@ -1135,7 +1135,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
               });
             }}
             title={isFa ? 'تغییر خط‌کش صفحه' : `Grid: ${resolvedGrid}`}
-            className="h-8 px-2 inline-flex items-center gap-1 rounded-[8px] hover:bg-[#502D55]/10 dark:hover:bg-[#F6DBC0]/12 disabled:opacity-40 cursor-pointer text-xs"
+            className="h-8 px-2 shrink-0 inline-flex items-center gap-1 rounded-[var(--vr-radius-sm)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] disabled:opacity-40 cursor-pointer text-xs"
           >
             <Grid className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">
@@ -1160,7 +1160,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           {canDraw && allowImageBackdrop && (
             <label
               title={isFa ? 'گذاشتن عکس پس‌زمینه' : 'Place synced image'}
-              className={`h-8 w-8 inline-flex items-center justify-center rounded-[8px] hover:bg-[#502D55]/10 dark:hover:bg-[#F6DBC0]/12 cursor-pointer ${
+              className={`h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-[var(--vr-radius-sm)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] cursor-pointer ${
                 uploadingBackdrop ? 'opacity-50' : ''
               }`}
             >
@@ -1170,7 +1170,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                 accept="image/png,image/jpeg,image/webp"
                 disabled={uploadingBackdrop}
                 onChange={handlePlaceImage}
-                className="hidden"
+                className="sr-only"
               />
             </label>
           )}
@@ -1189,7 +1189,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                 });
               }}
               title={isFa ? 'حذف پس‌زمینه' : 'Remove backdrop'}
-              className="h-8 px-2 rounded-[8px] text-xs text-[var(--fv-muted)] hover:text-rose-500 cursor-pointer"
+              className="h-8 px-2 shrink-0 rounded-[var(--vr-radius-sm)] text-xs text-[var(--vr-muted)] hover:text-[var(--vr-danger)] cursor-pointer whitespace-nowrap"
             >
               {isFa ? 'حذف عکس' : 'Clear BG'}
             </button>
@@ -1199,17 +1199,17 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             type="button"
             onClick={handleDownloadPng}
             title={isFa ? 'دانلود عکس تخته' : 'Download PNG'}
-            className="h-8 w-8 inline-flex items-center justify-center rounded-[8px] hover:bg-[#502D55]/10 dark:hover:bg-[#F6DBC0]/12 cursor-pointer"
+            className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-[var(--vr-radius-sm)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] cursor-pointer"
           >
             <Download className="w-4 h-4" />
           </button>
 
           {confirmClear ? (
-            <div className="flex items-center gap-1 bg-rose-500/15 px-2 py-0.5 rounded-[8px] text-xs">
-              <button type="button" onClick={handleClear} className="text-rose-600 dark:text-rose-300 font-semibold cursor-pointer">
+            <div className="flex items-center gap-1.5 bg-[var(--vr-danger-soft)] px-2.5 py-1 rounded-[var(--vr-radius-sm)] text-xs shrink-0">
+              <button type="button" onClick={handleClear} className="text-[var(--vr-danger)] font-semibold cursor-pointer whitespace-nowrap">
                 {isFa ? 'پاک شود؟' : 'Confirm'}
               </button>
-              <button type="button" onClick={() => setConfirmClear(false)} className="text-[var(--fv-muted)] cursor-pointer">
+              <button type="button" onClick={() => setConfirmClear(false)} className="text-[var(--vr-muted)] hover:text-[var(--vr-ink)] cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1219,7 +1219,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
               disabled={!canDraw}
               onClick={() => setConfirmClear(true)}
               title={isFa ? 'پاک کردن صفحه' : 'Clear Page'}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-[8px] text-rose-500 hover:bg-rose-500/15 disabled:opacity-40 cursor-pointer"
+              className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-[var(--vr-radius-sm)] text-[var(--vr-danger)] hover:bg-[var(--vr-danger-soft)] disabled:opacity-40 cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -1227,9 +1227,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
 
           {/* PDF documents use compact navigation; ordinary whiteboards keep page chips. */}
           {pageCountOverride != null ? (
-            <div className="flex items-center gap-1.5 border-s border-[var(--fv-border)] ps-2">
-              <button type="button" disabled={!canNavigatePages || pageIndex <= 0} onClick={() => handleSelectPage(pageIndex - 1)} aria-label={isFa ? 'صفحه قبل' : 'Previous page'} className="h-8 w-8 rounded-[8px] vd-surface-input disabled:opacity-40 cursor-pointer">‹</button>
-              <span className="text-[11px] text-[var(--fv-muted)] whitespace-nowrap">{isFa ? 'صفحه' : 'Page'}</span>
+            <div className="flex items-center gap-1.5 border-s border-[var(--vr-border)] ps-2 shrink-0">
+              <button type="button" disabled={!canNavigatePages || pageIndex <= 0} onClick={() => handleSelectPage(pageIndex - 1)} aria-label={isFa ? 'صفحه قبل' : 'Previous page'} className="h-8 w-8 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] disabled:opacity-40 cursor-pointer">‹</button>
+              <span className="text-[11px] text-[var(--vr-muted)] whitespace-nowrap">{isFa ? 'صفحه' : 'Page'}</span>
               <input
                 type="number"
                 disabled={!canNavigatePages}
@@ -1240,31 +1240,31 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                   const next = Number(event.target.value);
                   if (Number.isFinite(next) && next >= 1 && next <= pageCount) handleSelectPage(next - 1);
                 }}
-                className="w-14 h-8 text-center rounded-[8px] vd-surface-input text-xs font-mono-tabular"
+                className="w-14 h-8 text-center rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] text-xs font-mono-tabular"
                 aria-label={isFa ? 'شماره صفحه' : 'Page number'}
               />
-              <span className="text-[11px] text-[var(--fv-muted)]">/ {formatNumber(pageCount, locale)}</span>
-              <button type="button" disabled={!canNavigatePages || pageIndex >= pageCount - 1} onClick={() => handleSelectPage(pageIndex + 1)} aria-label={isFa ? 'صفحه بعد' : 'Next page'} className="h-8 w-8 rounded-[8px] vd-surface-input disabled:opacity-40 cursor-pointer">›</button>
+              <span className="text-[11px] text-[var(--vr-muted)] tabular-nums">/ {formatNumber(pageCount, locale)}</span>
+              <button type="button" disabled={!canNavigatePages || pageIndex >= pageCount - 1} onClick={() => handleSelectPage(pageIndex + 1)} aria-label={isFa ? 'صفحه بعد' : 'Next page'} className="h-8 w-8 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] disabled:opacity-40 cursor-pointer">›</button>
               {typeof syncedPageIndex === 'number' && !canDraw && (
-                <button type="button" onClick={() => setFollowHostPage(!followHostPage)} className={`h-8 px-2 rounded-[8px] text-[11px] cursor-pointer ${followHostPage ? 'bg-[#502D55]/15 dark:bg-[#F6DBC0]/20 text-[#502D55] dark:text-[#F6DBC0]' : 'text-[var(--fv-muted)]'}`}>
+                <button type="button" onClick={() => setFollowHostPage(!followHostPage)} className={`h-8 px-2 rounded-[var(--vr-radius-sm)] text-[11px] font-semibold cursor-pointer ${followHostPage ? 'bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] dark:text-[var(--vr-peach)]' : 'text-[var(--vr-muted)]'}`}>
                   {followHostPage ? (isFa ? 'همراه مدرس' : 'Synced') : isFa ? 'آزاد' : 'Free'}
                 </button>
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-1 border-s border-[var(--fv-border)] ps-2">
+            <div className="flex items-center gap-1 border-s border-[var(--vr-border)] ps-2 shrink-0">
               {Array.from({ length: pageCount }, (_, p) => (
-                <button key={p} type="button" disabled={!canNavigatePages} onClick={() => handleSelectPage(p)} className={`h-7 px-2 rounded-[7px] text-xs font-mono-tabular cursor-pointer transition-all ${pageIndex === p ? 'bg-[#935073] text-[#F8F4E9]' : 'vd-surface-input text-[var(--fv-muted)]'}`}>
+                <button key={p} type="button" disabled={!canNavigatePages} onClick={() => handleSelectPage(p)} className={`h-7 px-2 rounded-[var(--vr-radius-sm)] text-xs font-mono-tabular cursor-pointer transition-colors ${pageIndex === p ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)]' : 'border border-[var(--vr-border)] bg-[var(--vr-surface)] text-[var(--vr-muted)]'}`}>
                   {formatNumber(p + 1, locale)}
                 </button>
               ))}
               {canDraw && pageCount < 10 && (
-                <button type="button" disabled={!canNavigatePages} onClick={() => { const next = pageCount; setPageCount((count) => Math.min(10, count + 1)); handleSelectPage(next); }} title={isFa ? 'صفحه جدید' : 'Add Page'} className="h-7 w-7 rounded-[7px] vd-surface-input inline-flex items-center justify-center cursor-pointer">
+                <button type="button" disabled={!canNavigatePages} onClick={() => { const next = pageCount; setPageCount((count) => Math.min(10, count + 1)); handleSelectPage(next); }} title={isFa ? 'صفحه جدید' : 'Add Page'} className="h-7 w-7 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] inline-flex items-center justify-center cursor-pointer">
                   <Plus className="w-3.5 h-3.5" />
                 </button>
               )}
               {typeof syncedPageIndex === 'number' && !canDraw && (
-                <button type="button" onClick={() => setFollowHostPage(!followHostPage)} className={`h-7 px-2 rounded-[7px] text-[11px] cursor-pointer ${followHostPage ? 'bg-[#502D55]/15 dark:bg-[#F6DBC0]/20 text-[#502D55] dark:text-[#F6DBC0]' : 'text-[var(--fv-muted)]'}`}>
+                <button type="button" onClick={() => setFollowHostPage(!followHostPage)} className={`h-7 px-2 rounded-[var(--vr-radius-sm)] text-[11px] font-semibold cursor-pointer ${followHostPage ? 'bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] dark:text-[var(--vr-peach)]' : 'text-[var(--vr-muted)]'}`}>
                   {followHostPage ? (isFa ? 'همراه مدرس' : 'Synced') : isFa ? 'آزاد' : 'Free'}
                 </button>
               )}
@@ -1274,7 +1274,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       </div>
 
       {/* Drawing Surface */}
-      <div ref={surfaceContainerRef} className="relative flex-1 min-h-[340px] rounded-[20px] overflow-hidden border border-[var(--fv-border)] shadow-lg bg-white flex items-center justify-center">
+      <div ref={surfaceContainerRef} className="relative flex-1 min-h-[280px] rounded-[var(--vr-radius-lg)] overflow-hidden border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-sm)] bg-white flex items-center justify-center">
         <div
           className="relative overflow-hidden bg-white"
           style={surfaceAspectRatio ? { width: `${surfaceSize.width}px`, height: `${surfaceSize.height}px`, maxWidth: '100%', maxHeight: '100%' } : { width: '100%', height: '100%' }}
@@ -1302,20 +1302,15 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             className={`relative z-10 w-full h-full touch-none bg-transparent ${tool === 'select' ? 'cursor-default' : tool === 'text' ? 'cursor-text' : 'cursor-crosshair'}`}
           />
 
-        {/* Inline Persian/English RTL-aware Floating Text Editor */}
-        <AnimatePresence>
+          {/* Inline Persian/English RTL-aware Floating Text Editor */}
           {textEditor && (
-            <motion.div
+            <div
               dir="ltr"
-              initial={{ opacity: 0, scale: 0.92, y: 6 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
               style={{ left: `${textEditor.pctX}%`, top: `${textEditor.pctY}%` }}
-              className="absolute z-30 w-72 max-w-[90%] fv-glass rounded-[16px] p-3 shadow-2xl border border-[#935073]/50 space-y-2"
+              className="vr-card-elevated vr-animate-modal absolute z-30 w-72 max-w-[90%] p-3 space-y-2 border-[var(--vr-accent)]"
             >
-              <div className="flex items-center justify-between text-[11px] text-[var(--fv-muted)]">
-                <span className="font-semibold">
+              <div className="flex items-center justify-between text-[11px] text-[var(--vr-muted)]">
+                <span className="font-semibold text-[var(--vr-ink)]">
                   {textEditor.editingObjectId
                     ? isFa
                       ? 'ویرایش متن'
@@ -1333,7 +1328,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                         textDir: textEditor.textDir === 'rtl' ? 'ltr' : textEditor.textDir === 'ltr' ? 'auto' : 'rtl',
                       })
                     }
-                    className="px-1.5 py-0.5 rounded-[6px] bg-[#502D55]/15 dark:bg-[#F6DBC0]/20 text-[#502D55] dark:text-[#F6DBC0] font-medium cursor-pointer"
+                    className="px-1.5 py-0.5 rounded-[var(--vr-radius-sm)] bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] dark:text-[var(--vr-peach)] font-semibold cursor-pointer"
                   >
                     {textEditor.textDir === 'rtl' ? 'RTL' : textEditor.textDir === 'ltr' ? 'LTR' : 'AUTO'}
                   </button>
@@ -1341,7 +1336,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                     aria-label="Inline text size"
                     value={textEditor.fontSize}
                     onChange={(e) => setTextEditor({ ...textEditor, fontSize: Number(e.target.value) })}
-                    className="px-1 py-0.5 rounded-[6px] vd-surface-input"
+                    className="px-1.5 py-0.5 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)]"
                   >
                     <option value={18}>18</option>
                     <option value={24}>24</option>
@@ -1367,7 +1362,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                   }
                 }}
                 placeholder={isFa ? 'متن خود را بنویسید... (Ctrl+Enter)' : 'Type text... (Ctrl+Enter)'}
-                className="w-full p-2 rounded-[10px] vd-surface-input text-sm resize-y"
+                className="vr-input p-2 text-sm resize-y"
                 style={{ color }}
               />
 
@@ -1375,25 +1370,24 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                 <button
                   type="button"
                   onClick={() => setTextEditor(null)}
-                  className="h-8 px-3 rounded-[9px] fv-solid-panel text-xs cursor-pointer"
+                  className="h-8 px-3 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] text-[var(--vr-ink)] text-xs cursor-pointer"
                 >
                   {isFa ? 'لغو' : 'Cancel'}
                 </button>
                 <button
                   type="button"
                   onClick={commitTextEditor}
-                  className="h-8 px-3 rounded-[9px] vd-btn-primary text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-3 rounded-[var(--vr-radius-sm)] bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>{isFa ? 'ثبت' : 'Place'}</span>
                 </button>
               </div>
-            </motion.div>
+            </div>
           )}
-        </AnimatePresence>
 
           {!canDraw && (
-            <div className="absolute bottom-3 start-3 z-20 px-3 py-1.5 rounded-[11px] bg-[#160A1A]/75 backdrop-blur-md text-[#F8F4E9] text-xs">
+            <div className="absolute bottom-3 start-3 z-20 px-3 py-1.5 rounded-[var(--vr-radius-md)] bg-[#160A1A]/90 text-[#F8F4E9] text-xs font-medium">
               {isFa ? 'فقط مشاهده — برای نوشتن از مدرس اجازه بگیرید' : 'View-only mode'}
             </div>
           )}

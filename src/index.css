@@ -1,130 +1,147 @@
-/* Hallmark · macrostructure: Masthead Ledger (home) + per-page structures · theme: Ivory Ledger · genre: editorial
- * pre-emit critique: P5 H5 E5 S5 R5 V5
- * slop test: pass (gates 36, 56-66 checked)
- */
-
-
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
-    --vd-plum: #502D55;
-    --vd-rose: #935073;
-    --vd-peach: #F6DBC0;
-    --vd-ivory: #F8F4E9;
+    /* VornRoom Unified SaaS Design Tokens — Light */
+    --vr-bg: #F7F5F0;
+    --vr-surface: #FFFFFF;
+    --vr-surface-subtle: #F1EDE4;
+    --vr-surface-elevated: #FFFFFF;
+    --vr-border: rgba(42, 21, 46, 0.11);
+    --vr-border-strong: rgba(42, 21, 46, 0.22);
 
-    --fv-canvas: #F8F4E9;
-    --fv-surface: rgba(255, 251, 244, 0.78);
-    --fv-lavender-mist: rgba(246, 219, 192, 0.55);
-    --fv-ice-blue: rgba(147, 80, 115, 0.14);
-    --fv-glass: rgba(255, 251, 244, 0.58);
-    --fv-glass-secondary: rgba(246, 219, 192, 0.48);
-    --fv-border: rgba(80, 45, 85, 0.15);
-    --fv-border-strong: rgba(147, 80, 115, 0.34);
-    --fv-ink: #2A152E;
-    --fv-muted: #6E4A6B;
-    --fv-primary: #502D55;
-    --fv-primary-hover: #3D2041;
-    --fv-accent: #935073;
-    --fv-shadow:
-      0 20px 50px -18px rgba(80, 45, 85, 0.18),
-      0 6px 18px -6px rgba(147, 80, 115, 0.12),
-      inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    --vr-ink: #1F1222;
+    --vr-ink-soft: #432F46;
+    --vr-muted: #665468;
+
+    --vr-primary: #502D55;
+    --vr-primary-hover: #3F2144;
+    --vr-primary-ink: #FFFFFF;
+    --vr-primary-soft: rgba(80, 45, 85, 0.09);
+
+    --vr-accent: #935073;
+    --vr-accent-hover: #7B3E5E;
+    --vr-accent-soft: rgba(147, 80, 115, 0.11);
+
+    --vr-warm: #C88A5B;
+    --vr-warm-soft: rgba(200, 138, 91, 0.14);
+    --vr-peach: #F6DBC0;
+
+    --vr-success: #1F7A52;
+    --vr-success-soft: rgba(31, 122, 82, 0.11);
+    --vr-warning: #B46319;
+    --vr-warning-soft: rgba(180, 99, 25, 0.11);
+    --vr-danger: #B83535;
+    --vr-danger-soft: rgba(184, 53, 53, 0.11);
+    --vr-info: #2864A8;
+    --vr-info-soft: rgba(40, 100, 168, 0.11);
+
+    --vr-scrim: rgba(20, 11, 23, 0.54);
+    --vr-focus: #935073;
+
+    --vr-radius-sm: 6px;
+    --vr-radius-md: 10px;
+    --vr-radius-lg: 14px;
+    --vr-radius-xl: 18px;
+
+    --vr-shadow-xs: 0 1px 2px rgba(31, 18, 34, 0.05);
+    --vr-shadow-sm: 0 2px 6px -1px rgba(31, 18, 34, 0.06), 0 1px 2px -1px rgba(31, 18, 34, 0.04);
+    --vr-shadow-md: 0 10px 24px -8px rgba(31, 18, 34, 0.12), 0 2px 6px -2px rgba(31, 18, 34, 0.05);
+    --vr-shadow-lg: 0 20px 40px -12px rgba(31, 18, 34, 0.18), 0 4px 12px -4px rgba(31, 18, 34, 0.08);
+
+    --vr-font-body: 'Vazirmatn', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --vr-font-display: 'Cormorant Garamond', 'Vazirmatn', Georgia, serif;
+    --vr-font-mono: 'JetBrains Mono', 'Vazirmatn', monospace;
+    --vr-gutter: clamp(1rem, 3.6vw, 3rem);
+
+    /* Semantic legacy aliases mapped to unified tokens */
+    --fv-canvas: var(--vr-bg);
+    --fv-surface: var(--vr-surface);
+    --fv-glass: var(--vr-surface);
+    --fv-glass-secondary: var(--vr-surface-subtle);
+    --fv-ice-blue: var(--vr-accent-soft);
+    --fv-border: var(--vr-border);
+    --fv-border-strong: var(--vr-border-strong);
+    --fv-ink: var(--vr-ink);
+    --fv-muted: var(--vr-muted);
+    --fv-primary: var(--vr-primary);
+    --fv-primary-hover: var(--vr-primary-hover);
+    --fv-accent: var(--vr-accent);
+    --fv-shadow: var(--vr-shadow-sm);
+
+    --color-canvas: var(--vr-bg);
+    --color-surface: var(--vr-surface);
+    --color-ink: var(--vr-ink);
+    --color-ink-soft: var(--vr-ink-soft);
+    --color-muted: var(--vr-muted);
+    --color-rule: var(--vr-border);
+    --color-rule-strong: var(--vr-border-strong);
+    --color-accent: var(--vr-primary);
+    --color-accent-hover: var(--vr-primary-hover);
+    --color-accent-ink: var(--vr-primary-ink);
+    --color-accent-soft: var(--vr-primary-soft);
+    --color-signal: var(--vr-warm);
+    --color-signal-soft: var(--vr-warm-soft);
+    --color-positive: var(--vr-success);
+    --color-positive-soft: var(--vr-success-soft);
+    --color-negative: var(--vr-danger);
+    --color-negative-soft: var(--vr-danger-soft);
+    --color-plate: var(--vr-surface-subtle);
+    --color-scrim: var(--vr-scrim);
   }
 
   .dark {
-    --fv-canvas: #160A1A;
-    --fv-surface: rgba(44, 21, 50, 0.74);
-    --fv-lavender-mist: rgba(80, 45, 85, 0.52);
-    --fv-ice-blue: rgba(147, 80, 115, 0.24);
-    --fv-glass: rgba(80, 45, 85, 0.44);
-    --fv-glass-secondary: rgba(147, 80, 115, 0.26);
-    --fv-border: rgba(246, 219, 192, 0.18);
-    --fv-border-strong: rgba(246, 219, 192, 0.36);
-    --fv-ink: #F8F4E9;
-    --fv-muted: #DFC8BC;
-    --fv-primary: #935073;
-    --fv-primary-hover: #A85E84;
-    --fv-accent: #F6DBC0;
-    --fv-shadow:
-      0 24px 56px -18px rgba(7, 2, 10, 0.75),
-      0 4px 18px -6px rgba(147, 80, 115, 0.2),
-      inset 0 1px 0 rgba(248, 244, 233, 0.16);
-  }
+    --vr-bg: #150D18;
+    --vr-surface: #1D1321;
+    --vr-surface-subtle: #25192B;
+    --vr-surface-elevated: #281B2E;
+    --vr-border: rgba(246, 219, 192, 0.12);
+    --vr-border-strong: rgba(246, 219, 192, 0.24);
 
-  /* Hallmark editorial layer. Every public-site colour, face and rhythm resolves
-     through a named token here; no component may hardcode a value past this line. */
-  :root {
-    --color-canvas: #F6F1E7;
-    --color-surface: #FCF8F1;
-    --color-ink: #241426;
-    --color-ink-soft: #462F45;
-    --color-muted: #6C5764;
-    --color-rule: rgba(36, 20, 38, 0.16);
-    --color-rule-strong: rgba(36, 20, 38, 0.34);
-    --color-accent: #8C4A6B;
-    --color-accent-hover: #743A59;
-    --color-accent-ink: #FCF8F1;
-    --color-accent-soft: rgba(140, 74, 107, 0.14);
-    --color-signal: #A9673A;
-    --color-signal-soft: rgba(169, 103, 58, 0.16);
-    --color-positive: #2F6B4F;
-    --color-positive-soft: rgba(47, 107, 79, 0.14);
-    --color-negative: #A43C3C;
-    --color-negative-soft: rgba(164, 60, 60, 0.12);
-    --color-plate: #E7DCCB;
-    --color-scrim: rgba(20, 11, 23, 0.55);
+    --vr-ink: #F5EFE7;
+    --vr-ink-soft: #DFD2DA;
+    --vr-muted: #B29EAC;
 
-    --font-display: 'Cormorant Garamond', 'Vazirmatn', Georgia, serif;
-    --font-body: 'Vazirmatn', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-meta: 'JetBrains Mono', 'Vazirmatn', monospace;
+    --vr-primary: #935073;
+    --vr-primary-hover: #A85E84;
+    --vr-primary-ink: #FFFFFF;
+    --vr-primary-soft: rgba(147, 80, 115, 0.18);
 
-    --gutter: clamp(1.25rem, 4.2vw, 4.5rem);
-    --measure: 33rem;
-    --rule-hair: 1px;
-    --radius-plate: 6px;
-    --radius-panel: 10px;
+    --vr-accent: #D798B7;
+    --vr-accent-hover: #E6B1CB;
+    --vr-accent-soft: rgba(215, 152, 183, 0.15);
 
-    --step--1: 0.75rem;
-    --step-0: 0.9375rem;
-    --step-1: 1.0625rem;
-    --step-2: 1.3125rem;
-    --step-3: clamp(1.625rem, 3.2vw, 2.5rem);
-    --step-4: clamp(2rem, 5.2vw, 3.9rem);
+    --vr-warm: #E3A77A;
+    --vr-warm-soft: rgba(227, 167, 122, 0.15);
+
+    --vr-success: #5BC48E;
+    --vr-success-soft: rgba(91, 196, 142, 0.16);
+    --vr-warning: #E5A254;
+    --vr-warning-soft: rgba(229, 162, 84, 0.16);
+    --vr-danger: #EF7E7E;
+    --vr-danger-soft: rgba(239, 126, 126, 0.16);
+    --vr-info: #7CB4EC;
+    --vr-info-soft: rgba(124, 180, 236, 0.16);
+
+    --vr-scrim: rgba(7, 3, 10, 0.76);
+    --vr-focus: #F6DBC0;
+
+    --vr-shadow-xs: 0 1px 2px rgba(4, 1, 7, 0.35);
+    --vr-shadow-sm: 0 2px 8px -2px rgba(4, 1, 7, 0.45);
+    --vr-shadow-md: 0 12px 28px -8px rgba(4, 1, 7, 0.62);
+    --vr-shadow-lg: 0 22px 44px -12px rgba(4, 1, 7, 0.75);
   }
 
   html[dir='ltr'] {
-    --font-body: 'Plus Jakarta Sans', 'Vazirmatn', system-ui, sans-serif;
-  }
-
-  .dark {
-    --color-canvas: #140B17;
-    --color-surface: #1D1220;
-    --color-ink: #F4EDE4;
-    --color-ink-soft: #DECDD6;
-    --color-muted: #B8A3AE;
-    --color-rule: rgba(244, 237, 228, 0.16);
-    --color-rule-strong: rgba(244, 237, 228, 0.34);
-    --color-accent: #D89BB6;
-    --color-accent-hover: #E8B4CB;
-    --color-accent-ink: #1D1220;
-    --color-accent-soft: rgba(216, 155, 182, 0.18);
-    --color-signal: #E0A878;
-    --color-signal-soft: rgba(224, 168, 120, 0.18);
-    --color-positive: #7CC29C;
-    --color-positive-soft: rgba(124, 194, 156, 0.16);
-    --color-negative: #EC8F8F;
-    --color-negative-soft: rgba(236, 143, 143, 0.16);
-    --color-plate: #2A1A2E;
-    --color-scrim: rgba(6, 3, 9, 0.72);
+    --vr-font-body: 'Plus Jakarta Sans', 'Vazirmatn', system-ui, -apple-system, sans-serif;
   }
 
   html {
     overflow-x: clip;
-    background-color: var(--fv-canvas);
-    color: var(--fv-ink);
-    font-family: var(--font-body);
+    background-color: var(--vr-bg);
+    color: var(--vr-ink);
+    font-family: var(--vr-font-body);
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -133,283 +150,72 @@
     }
   }
 
-  html[dir='ltr'] {
-    font-family: var(--font-body);
-  }
-
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: var(--fv-canvas);
-    color: var(--fv-ink);
-    font-family: var(--font-body);
+    background-color: var(--vr-bg);
+    color: var(--vr-ink);
+    font-family: var(--vr-font-body);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     overflow-x: clip;
   }
-
-  .dark body {
-    letter-spacing: 0.008em;
-  }
 }
 
-/* Luxury Cursive Wordmark for VornRoom */
+/* ============================================================================
+   Brand Wordmark & Typography Helpers
+   ============================================================================ */
 .font-vorn-wordmark {
   font-family: 'Pinyon Script', 'Cormorant Garamond', Georgia, serif;
   font-style: italic;
   font-weight: 400;
-  letter-spacing: 0.025em;
+  letter-spacing: 0.02em;
   line-height: 1.05;
-  background: linear-gradient(135deg, #502D55 0%, #935073 58%, #B77C64 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 8px rgba(80, 45, 85, 0.16));
+  color: var(--vr-primary);
 }
 
 .dark .font-vorn-wordmark {
-  background: linear-gradient(135deg, #F8F4E9 0%, #F6DBC0 52%, #D49AB8 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 12px rgba(246, 219, 192, 0.24));
+  color: var(--vr-peach);
 }
 
-/* Multi-layered Violet Dusk Glassmorphism */
-.fv-glass {
-  background: linear-gradient(145deg, var(--fv-glass), var(--fv-glass-secondary));
-  border: 1px solid var(--fv-border);
-  box-shadow: var(--fv-shadow);
+.vr-container {
+  width: 100%;
+  max-width: min(80rem, 100%);
+  margin-inline: auto;
+  padding-inline: var(--vr-gutter);
 }
 
-.fv-glass-blue {
-  background: linear-gradient(145deg, var(--fv-glass-secondary), var(--fv-ice-blue));
-  border: 1px solid var(--fv-border);
-  box-shadow: var(--fv-shadow);
+.vr-page-title {
+  font-size: clamp(1.375rem, 2.2vw, 1.875rem);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--vr-ink);
 }
 
-.fv-solid-panel {
-  background: var(--fv-surface);
-  border: 1px solid var(--fv-border);
-  box-shadow: var(--fv-shadow);
+.vr-hero-title {
+  font-family: var(--vr-font-display);
+  font-size: clamp(2rem, 4.4vw, 3.45rem);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  color: var(--vr-ink);
+  text-wrap: balance;
 }
 
-@supports (backdrop-filter: blur(12px)) {
-  .fv-glass {
-    backdrop-filter: blur(12px) saturate(145%);
-  }
-
-  .fv-glass-blue {
-    backdrop-filter: blur(10px) saturate(140%);
-  }
-
-  .fv-solid-panel {
-    backdrop-filter: blur(10px) saturate(135%);
-  }
-
-  /* Only the high profile pays for the full cinematic frost. */
-  :root[data-perf="high"] .fv-glass {
-    backdrop-filter: blur(20px) saturate(165%);
-  }
-
-  :root[data-perf="high"] .fv-glass-blue,
-  :root[data-perf="high"] .fv-solid-panel {
-    backdrop-filter: blur(18px) saturate(155%);
-  }
-
-  :root[data-perf="low"] .fv-glass,
-  :root[data-perf="low"] .fv-glass-blue,
-  :root[data-perf="low"] .fv-solid-panel {
-    backdrop-filter: blur(5px) saturate(120%);
-  }
-
-  :root[data-perf="ultra"] .fv-glass,
-  :root[data-perf="ultra"] .fv-glass-blue,
-  :root[data-perf="ultra"] .fv-solid-panel {
-    backdrop-filter: none;
-  }
+html[dir='rtl'] .vr-hero-title {
+  font-family: var(--vr-font-body);
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.006em;
 }
 
-/* Opaque surfaces replace live blur on the cheapest profile. */
-:root[data-perf="ultra"] {
-  --fv-glass: rgba(255, 251, 244, 0.96);
-  --fv-glass-secondary: rgba(253, 244, 233, 0.96);
-  --fv-surface: #FFFCF5;
-  --fv-ice-blue: rgba(147, 80, 115, 0.08);
-  --fv-shadow:
-    0 1px 2px rgba(80, 45, 85, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
-}
-
-:root[data-perf="ultra"].dark {
-  --fv-glass: rgba(38, 18, 44, 0.97);
-  --fv-glass-secondary: rgba(52, 25, 60, 0.97);
-  --fv-surface: #221028;
-  --fv-ice-blue: rgba(147, 80, 115, 0.12);
-  --fv-shadow:
-    0 1px 2px rgba(7, 2, 10, 0.45),
-    inset 0 1px 0 rgba(248, 244, 233, 0.10);
-}
-
-/* Signature Violet Dusk Primary Button + Sheen */
-.vd-btn-primary {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(135deg, #502D55 0%, #935073 100%);
-  color: #F8F4E9;
-  border: 1px solid rgba(246, 219, 192, 0.28);
-  box-shadow: 0 12px 28px -10px rgba(80, 45, 85, 0.55);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, filter 0.22s ease;
-}
-
-.dark .vd-btn-primary {
-  background: linear-gradient(135deg, #935073 0%, #502D55 100%);
-  box-shadow: 0 12px 32px -8px rgba(147, 80, 115, 0.5);
-}
-
-.vd-btn-primary::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(110deg, transparent 25%, rgba(246, 219, 192, 0.26) 50%, transparent 75%);
-  transform: translateX(-120%);
-  transition: transform 0.65s ease;
-  pointer-events: none;
-}
-
-.vd-btn-primary:hover::after {
-  transform: translateX(120%);
-}
-
-.vd-btn-primary:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.06);
-}
-
-.vd-btn-primary:active {
-  transform: translateY(0) scale(0.98);
-}
-
-/* Ambient Floating Violet Dusk Orbs (GPU transform-only) */
-@keyframes vdOrbFloatA {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(38px, -28px, 0) scale(1.08);
-  }
-}
-
-@keyframes vdOrbFloatB {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(-44px, 32px, 0) scale(1.1);
-  }
-}
-
-@keyframes vdOrbFloatC {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(24px, 36px, 0) scale(0.95);
-  }
-}
-
-.vd-orb-a {
-  animation: vdOrbFloatA 18s ease-in-out infinite;
-}
-
-.vd-orb-b {
-  animation: vdOrbFloatB 24s ease-in-out infinite;
-}
-
-.vd-orb-c {
-  animation: vdOrbFloatC 21s ease-in-out infinite;
-}
-
-/* The compositor hint is only worth its memory on profiles that actually animate. */
-:root[data-perf="high"] .vd-orb-a,
-:root[data-perf="high"] .vd-orb-b,
-:root[data-perf="high"] .vd-orb-c {
-  will-change: transform;
-}
-
-/* Balanced: keep the signature drift, but slower and cheaper. */
-:root[data-perf="balanced"] .vd-orb-a,
-:root[data-perf="balanced"] .vd-orb-b,
-:root[data-perf="balanced"] .vd-orb-c {
-  animation-duration: 32s;
-}
-
-/* Low: a slow, subtle drift is enough; blur is reduced by the tier overrides below. */
-:root[data-perf="low"] .vd-orb-a,
-:root[data-perf="low"] .vd-orb-b,
-:root[data-perf="low"] .vd-orb-c {
-  animation-duration: 56s;
-  opacity: 0.5;
-}
-
-/* Ultra: static atmosphere. No continuous full-screen blur behind glass surfaces. */
-:root[data-perf="ultra"] .vd-orb-a,
-:root[data-perf="ultra"] .vd-orb-b,
-:root[data-perf="ultra"] .vd-orb-c {
-  animation: none;
-  opacity: 0.42;
-  filter: blur(42px) !important;
-  will-change: auto;
-}
-
-:root[data-perf="ultra"] .vd-orb-c {
-  display: none;
-}
-
-/* Never animate decorative layers while the tab is hidden. */
-:root[data-page-hidden="true"] .vd-orb-a,
-:root[data-page-hidden="true"] .vd-orb-b,
-:root[data-page-hidden="true"] .vd-orb-c {
-  animation-play-state: paused !important;
-}
-
-/* Tailwind backdrop-blur utilities (modal scrims, video chips) are also tiered. */
-:root[data-perf="ultra"] [class*="backdrop-blur"] {
-  backdrop-filter: none !important;
-}
-
-:root[data-perf="low"] [class*="backdrop-blur"] {
-  backdrop-filter: blur(4px) !important;
-}
-
-/* Large blurred glows (orbs on the cheapest profile) are softened to cheap gradients. */
-:root[data-perf="ultra"] [class*="blur-["] {
-  filter: blur(20px) !important;
-}
-
-/* Cheap shadows on ultra; depth comes from borders and colour instead. */
-:root[data-perf="ultra"] .shadow-lg,
-:root[data-perf="ultra"] .shadow-xl,
-:root[data-perf="ultra"] .shadow-2xl,
-:root[data-perf="ultra"] .shadow-md {
-  box-shadow: 0 1px 3px rgba(20, 8, 25, 0.14) !important;
-}
-
-.vd-surface-input {
-  background-color: rgba(255, 252, 246, 0.72);
-  border: 1px solid var(--fv-border);
-  color: var(--fv-ink);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
-}
-
-.dark .vd-surface-input {
-  background-color: rgba(24, 11, 28, 0.62);
-}
-
-.vd-surface-input:focus {
-  outline: none;
-  border-color: var(--fv-accent);
-  box-shadow: 0 0 0 3px rgba(147, 80, 115, 0.22);
+.vr-section-title {
+  font-size: clamp(1.35rem, 2.8vw, 2.1rem);
+  font-weight: 700;
+  line-height: 1.26;
+  letter-spacing: -0.012em;
+  color: var(--vr-ink);
 }
 
 .tabular-nums {
@@ -417,8 +223,146 @@
 }
 
 .font-mono-tabular {
-  font-family: 'JetBrains Mono', 'Vazirmatn', monospace;
+  font-family: var(--vr-font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+   Surface & Input Primitives (Clean Crisp SaaS Layering — Zero Heavy Blur)
+   ============================================================================ */
+.vr-card {
+  background-color: var(--vr-surface);
+  border: 1px solid var(--vr-border);
+  border-radius: var(--vr-radius-lg);
+  box-shadow: var(--vr-shadow-xs);
+}
+
+.vr-card-elevated {
+  background-color: var(--vr-surface-elevated);
+  border: 1px solid var(--vr-border-strong);
+  border-radius: var(--vr-radius-lg);
+  box-shadow: var(--vr-shadow-md);
+}
+
+.vr-card-subtle {
+  background-color: var(--vr-surface-subtle);
+  border: 1px solid var(--vr-border);
+  border-radius: var(--vr-radius-md);
+}
+
+/* Crisp compatibility surfaces for transitional modules */
+.fv-solid-panel,
+.fv-glass,
+.fv-glass-blue {
+  background-color: var(--vr-surface);
+  border: 1px solid var(--vr-border);
+  box-shadow: var(--vr-shadow-xs);
+}
+
+.fv-glass-blue {
+  background-color: var(--vr-surface-subtle);
+}
+
+.vd-surface-input,
+.vr-input {
+  width: 100%;
+  background-color: var(--vr-surface);
+  border: 1px solid var(--vr-border-strong);
+  color: var(--vr-ink);
+  border-radius: var(--vr-radius-md);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.vd-surface-input::placeholder,
+.vr-input::placeholder {
+  color: var(--vr-muted);
+  opacity: 0.78;
+}
+
+.vd-surface-input:focus,
+.vr-input:focus {
+  outline: none;
+  border-color: var(--vr-focus);
+  box-shadow: 0 0 0 3px var(--vr-accent-soft);
+}
+
+.vd-btn-primary {
+  background-color: var(--vr-primary);
+  color: var(--vr-primary-ink);
+  border: 1px solid transparent;
+  box-shadow: var(--vr-shadow-xs);
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+
+.vd-btn-primary:hover {
+  background-color: var(--vr-primary-hover);
+}
+
+.vd-btn-primary:active {
+  transform: translateY(0.5px);
+}
+
+/* ============================================================================
+   Lightweight Micro-Transitions (Transform & Opacity Only, <= 180ms)
+   ============================================================================ */
+@keyframes vrFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vrScaleIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vr-animate-fade {
+  animation: vrFadeIn 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.vr-animate-modal {
+  animation: vrScaleIn 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ============================================================================
+   Performance Tiers, Reduced Motion & Hidden Tab Discipline
+   ============================================================================ */
+:root[data-perf="ultra"] *,
+:root[data-perf="ultra"] *::before,
+:root[data-perf="ultra"] *::after,
+:root[data-reduced-motion="true"] *,
+:root[data-reduced-motion="true"] *::before,
+:root[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-perf="ultra"] [class*="backdrop-blur"],
+:root[data-perf="low"] [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+}
+
+:root[data-perf="ultra"] .shadow-lg,
+:root[data-perf="ultra"] .shadow-xl,
+:root[data-perf="ultra"] .shadow-2xl,
+:root[data-perf="ultra"] .shadow-md,
+:root[data-perf="ultra"] .vr-card-elevated {
+  box-shadow: var(--vr-shadow-xs) !important;
+}
+
+:root[data-page-hidden="true"] * {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -431,246 +375,57 @@
 }
 
 /* ============================================================================
-   Floating navigation: the island, its handle, the floating header and the phone dock.
-   Nothing here touches the viewport edge; every piece hovers with its own radius and depth.
-   ============================================================================ */
-.vd-island {
-  border-radius: 30px;
-  background: linear-gradient(160deg, var(--fv-glass), var(--fv-glass-secondary));
-  border: 1px solid var(--fv-border);
-  box-shadow:
-    0 34px 70px -28px rgba(80, 45, 85, 0.5),
-    0 12px 28px -12px rgba(147, 80, 115, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-}
-
-.dark .vd-island {
-  box-shadow:
-    0 38px 80px -26px rgba(4, 1, 7, 0.9),
-    0 12px 30px -12px rgba(147, 80, 115, 0.3),
-    inset 0 1px 0 rgba(248, 244, 233, 0.16),
-    inset 0 0 0 1px rgba(248, 244, 233, 0.05);
-}
-
-.vd-island-glow {
-  background:
-    radial-gradient(120% 100% at 50% -10%, rgba(147, 80, 115, 0.26), transparent 70%),
-    linear-gradient(to bottom, rgba(246, 219, 192, 0.2), transparent);
-}
-
-.dark .vd-island-glow {
-  background:
-    radial-gradient(120% 100% at 50% -10%, rgba(147, 80, 115, 0.4), transparent 70%),
-    linear-gradient(to bottom, rgba(246, 219, 192, 0.08), transparent);
-}
-
-@supports (backdrop-filter: blur(12px)) {
-  .vd-island,
-  .vd-float-bar,
-  .vd-dock {
-    backdrop-filter: blur(16px) saturate(150%);
-  }
-
-  :root[data-perf="high"] .vd-island,
-  :root[data-perf="high"] .vd-float-bar,
-  :root[data-perf="high"] .vd-dock {
-    backdrop-filter: blur(24px) saturate(170%);
-  }
-
-  :root[data-perf="low"] .vd-island,
-  :root[data-perf="low"] .vd-float-bar,
-  :root[data-perf="low"] .vd-dock {
-    backdrop-filter: blur(6px) saturate(120%);
-  }
-
-  :root[data-perf="ultra"] .vd-island,
-  :root[data-perf="ultra"] .vd-float-bar,
-  :root[data-perf="ultra"] .vd-dock {
-    backdrop-filter: none;
-  }
-}
-
-:root[data-perf="ultra"] .vd-island,
-:root[data-perf="ultra"] .vd-float-bar,
-:root[data-perf="ultra"] .vd-dock {
-  box-shadow: 0 2px 8px rgba(80, 45, 85, 0.16);
-}
-
-.vd-nav-pill {
-  background: linear-gradient(135deg, #502D55 0%, #7A4166 55%, #935073 100%);
-  box-shadow:
-    0 14px 26px -12px rgba(147, 80, 115, 0.95),
-    inset 0 1px 0 rgba(246, 219, 192, 0.35);
-}
-
-.dark .vd-nav-pill {
-  background: linear-gradient(135deg, #935073 0%, #6E3A6F 60%, #502D55 100%);
-  box-shadow:
-    0 14px 28px -12px rgba(147, 80, 115, 0.75),
-    inset 0 1px 0 rgba(246, 219, 192, 0.3);
-}
-
-.vd-nav-row:focus-visible {
-  outline-offset: -2px;
-  border-radius: 18px;
-}
-
-.vd-edge-toggle {
-  position: absolute;
-  inset-inline-end: -14px;
-  top: 84px;
-  z-index: 30;
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9999px;
-  background: var(--fv-surface);
-  color: var(--fv-primary);
-  border: 1px solid var(--fv-border-strong);
-  box-shadow: 0 8px 18px -6px rgba(80, 45, 85, 0.45);
-  cursor: pointer;
-  transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease;
-}
-
-.dark .vd-edge-toggle {
-  color: #F6DBC0;
-}
-
-.vd-edge-toggle:hover {
-  transform: scale(1.12);
-  background: var(--fv-primary);
-  color: #F8F4E9;
-}
-
-.vd-float-bar {
-  background: linear-gradient(145deg, var(--fv-glass), var(--fv-glass-secondary));
-  border: 1px solid var(--fv-border);
-  border-radius: 24px;
-  box-shadow:
-    0 22px 44px -26px rgba(80, 45, 85, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
-}
-
-.dark .vd-float-bar {
-  box-shadow:
-    0 24px 48px -24px rgba(4, 1, 7, 0.85),
-    inset 0 1px 0 rgba(248, 244, 233, 0.12);
-}
-
-.vd-dock {
-  bottom: max(0.75rem, env(safe-area-inset-bottom));
-  border-radius: 26px;
-  background: linear-gradient(145deg, var(--fv-glass), var(--fv-glass-secondary));
-  border: 1px solid var(--fv-border-strong);
-  box-shadow:
-    0 24px 44px -16px rgba(80, 45, 85, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
-}
-
-.dark .vd-dock {
-  box-shadow:
-    0 26px 50px -16px rgba(4, 1, 7, 0.9),
-    inset 0 1px 0 rgba(248, 244, 233, 0.14);
-}
-
-/* ============================================================================
-   Frosted Violet Custom Palette Scrollbars & Scroll Menu Surfaces
+   Clean Custom Scrollbars & Safe-Area Utilities
    ============================================================================ */
 :root {
-  scrollbar-color: rgba(147, 80, 115, 0.55) rgba(80, 45, 85, 0.06);
+  scrollbar-color: rgba(80, 45, 85, 0.32) transparent;
   scrollbar-width: thin;
 }
 
 .dark {
-  scrollbar-color: rgba(246, 219, 192, 0.45) rgba(255, 255, 255, 0.05);
+  scrollbar-color: rgba(246, 219, 192, 0.28) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(80, 45, 85, 0.05);
-  border-radius: 9999px;
-}
-
-.dark ::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.04);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(80, 45, 85, 0.65), rgba(147, 80, 115, 0.72));
+  background: rgba(80, 45, 85, 0.28);
   border-radius: 9999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #502D55, #935073);
-  border: 1px solid transparent;
-  background-clip: padding-box;
+  background: rgba(147, 80, 115, 0.55);
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(147, 80, 115, 0.8), rgba(246, 219, 192, 0.62));
-  border: 2px solid transparent;
-  background-clip: padding-box;
+  background: rgba(246, 219, 192, 0.24);
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #935073, #F6DBC0);
-  border: 1px solid transparent;
-  background-clip: padding-box;
+  background: rgba(246, 219, 192, 0.45);
 }
 
-/* Dedicated rich palette scroll container for sidebars, drawers & lists */
 .fv-palette-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #935073 rgba(80, 45, 85, 0.08);
-  scroll-behavior: smooth;
   overscroll-behavior: contain;
-}
-
-.dark .fv-palette-scroll {
-  scrollbar-color: #F6DBC0 rgba(246, 219, 192, 0.08);
-}
-
-.fv-palette-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.fv-palette-scroll::-webkit-scrollbar-track {
-  background: rgba(80, 45, 85, 0.07);
-  border-radius: 9999px;
-  margin-block: 6px;
-}
-
-.dark .fv-palette-scroll::-webkit-scrollbar-track {
-  background: rgba(246, 219, 192, 0.06);
-}
-
-.fv-palette-scroll::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #502D55 0%, #935073 60%, #E7B798 100%);
-  border-radius: 9999px;
-  border: none;
 }
 
 .fv-palette-scroll-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
 .fv-palette-scroll-hide::-webkit-scrollbar {
   display: none;
 }
 
-/* ============================================================================
-   Mobile Safe-Area & Touch-First Responsive Utilities
-   ============================================================================ */
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
@@ -686,15 +441,10 @@
 }
 
 /* ============================================================================
-   Smart TV & Keyboard Spatial Focus System (10-Foot UI)
+   Keyboard Focus & Smart TV 10-Foot UI Spatial Focus System
    ============================================================================ */
 :focus-visible {
-  outline: 2px solid #935073;
-  outline-offset: 2px;
-}
-
-.dark :focus-visible {
-  outline: 2px solid #F6DBC0;
+  outline: 2px solid var(--vr-focus);
   outline-offset: 2px;
 }
 
@@ -707,316 +457,12 @@
 :root[data-tv='true'] input:focus-visible,
 :root[data-tv='true'] select:focus-visible,
 :root[data-tv='true'] [data-nav-item]:focus-visible {
-  outline: 3px solid #F6DBC0;
+  outline: 3px solid var(--vr-peach);
   outline-offset: 3px;
   box-shadow: 0 0 0 6px rgba(147, 80, 115, 0.45);
-  transform: scale(1.02);
 }
 
 :root[data-tv='true'] button,
 :root[data-tv='true'] [data-nav-item] {
   min-height: 48px;
-}
-
-
-
-/* ============================================================================
-   Hallmark · Editorial system for the public site.
-   Paper, rules and measured type. No glass, no orbs, no gradient buttons.
-   Everything below reads from the token block above.
-   ============================================================================ */
-.hl-page {
-  width: 100%;
-  max-width: min(78rem, 100%);
-  margin-inline: auto;
-  padding-inline: var(--gutter);
-}
-
-.hl-display {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: var(--step-4);
-  line-height: 1.04;
-  letter-spacing: -0.015em;
-  overflow-wrap: anywhere;
-  min-width: 0;
-  text-wrap: balance;
-}
-
-/* Persian display type: Cormorant carries no Arabic glyphs, so RTL display is set
-   explicitly in the body face at a weight that holds a Persian headline together. */
-html[dir='rtl'] .hl-display {
-  font-family: var(--font-body);
-  font-weight: 700;
-  font-size: var(--step-4);
-  line-height: 1.28;
-  letter-spacing: -0.006em;
-}
-
-.hl-headline {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: var(--step-3);
-  line-height: 1.1;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-
-html[dir='rtl'] .hl-headline {
-  font-family: var(--font-body);
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.hl-title {
-  font-family: var(--font-body);
-  font-weight: 700;
-  font-size: var(--step-2);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-
-.hl-lead {
-  font-size: var(--step-1);
-  line-height: 1.88;
-  color: var(--color-muted);
-  max-width: var(--measure);
-}
-
-.hl-body {
-  font-size: var(--step-0);
-  line-height: 1.85;
-  color: var(--color-muted);
-}
-
-.hl-meta {
-  font-family: var(--font-meta);
-  font-size: var(--step--1);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-html[dir='rtl'] .hl-meta {
-  font-family: var(--font-body);
-  font-weight: 600;
-  font-size: 0.8125rem;
-  letter-spacing: 0.01em;
-  text-transform: none;
-}
-
-.hl-num {
-  font-family: var(--font-meta);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: 'tnum';
-}
-
-.hl-rule {
-  border: 0;
-  border-top: var(--rule-hair) solid var(--color-rule);
-}
-
-.hl-rule-strong {
-  border: 0;
-  border-top: var(--rule-hair) solid var(--color-rule-strong);
-}
-
-.hl-double-rule {
-  border: 0;
-  border-top: var(--rule-hair) solid var(--color-rule-strong);
-  border-bottom: var(--rule-hair) solid var(--color-rule-strong);
-  height: 4px;
-}
-
-/* Ledger row: a hairline index entry, never a floating card. */
-.hl-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-block: 0.85rem;
-  border-top: var(--rule-hair) solid var(--color-rule);
-}
-
-.hl-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding-inline: 1.15rem;
-  border-radius: var(--radius-panel);
-  border: var(--rule-hair) solid var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-family: var(--font-body);
-  font-size: 0.875rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
-}
-
-.hl-btn:hover {
-  background: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
-}
-
-.hl-btn:active {
-  transform: translateY(1px);
-}
-
-.hl-btn:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.hl-btn-quiet {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding-inline: 1.05rem;
-  border-radius: var(--radius-panel);
-  border: var(--rule-hair) solid var(--color-rule-strong);
-  background: transparent;
-  color: var(--color-ink);
-  font-family: var(--font-body);
-  font-size: 0.875rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
-}
-
-.hl-btn-quiet:hover {
-  border-color: var(--color-ink);
-  background: var(--color-accent-soft);
-}
-
-.hl-btn-quiet:active {
-  transform: translateY(1px);
-}
-
-.hl-btn-quiet:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.hl-btn[disabled],
-.hl-btn-quiet[disabled] {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.hl-field {
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.6rem 0.85rem;
-  border-radius: var(--radius-panel);
-  border: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-family: var(--font-body);
-  font-size: 0.875rem;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
-}
-
-.hl-field::placeholder {
-  color: var(--color-muted);
-  opacity: 0.8;
-}
-
-.hl-field:focus {
-  outline: none;
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px var(--color-accent-soft);
-}
-
-/* A search icon sits in the inline-start gutter, so the padding has to beat the
-   base field rule; both live outside Tailwind's layers. */
-.hl-field-search {
-  padding-inline-start: 2.5rem;
-}
-
-.hl-tab {
-  min-height: 2.5rem;
-  padding-inline: 0.95rem;
-  border-radius: var(--radius-panel);
-  border: var(--rule-hair) solid transparent;
-  background: transparent;
-  color: var(--color-muted);
-  font-family: var(--font-body);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 0.16s ease, background 0.16s ease;
-}
-
-.hl-tab[aria-pressed='true'] {
-  background: var(--color-accent-soft);
-  border-color: var(--color-accent);
-  color: var(--color-ink);
-}
-
-.hl-tab:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.hl-plate {
-  display: block;
-  overflow: hidden;
-  border-radius: var(--radius-plate);
-  border: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-plate);
-}
-
-.hl-plate img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.hl-link {
-  color: var(--color-accent);
-  text-decoration: none;
-  border-bottom: var(--rule-hair) solid var(--color-accent-soft);
-  cursor: pointer;
-}
-
-.hl-link:hover {
-  border-bottom-color: var(--color-accent);
-}
-
-.hl-link:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.hl-panel {
-  border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-plate);
-  background: var(--color-surface);
-}
-
-.hl-note {
-  border-inline-start: 2px solid var(--color-signal);
-  padding-block: 0.6rem;
-  padding-inline-start: 0.8rem;
-  padding-inline-end: 0;
-  font-size: 0.8125rem;
-  line-height: 1.75;
-  color: var(--color-muted);
-}
-
-.hl-page ::selection {
-  background: var(--color-signal-soft);
-  color: var(--color-ink);
 }

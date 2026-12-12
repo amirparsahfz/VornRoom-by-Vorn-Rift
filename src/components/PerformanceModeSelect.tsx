@@ -17,9 +17,7 @@ const TIER_LABEL: Record<PerfTier, { fa: string; en: string }> = {
 };
 
 /**
- * Small, keyboard/remote-friendly control for the rendering profile.
- * Kept as a native <select> on purpose: it works on smart-TV browsers and costs
- * nothing when closed.
+ * Keyboard/remote-friendly control for the adaptive rendering profile.
  */
 export const PerformanceModeSelect: React.FC<{ className?: string; compact?: boolean }> = ({
   className = '',
@@ -43,21 +41,23 @@ export const PerformanceModeSelect: React.FC<{ className?: string; compact?: boo
 
   return (
     <label
-      className={`inline-flex items-center gap-2 rounded-[12px] fv-solid-panel px-2.5 py-1.5 text-xs text-[var(--fv-muted)] ${className}`}
-      title={isFa ? 'هر چی بالاتر، جلوه‌ها قشنگ‌تر ولی دستگاه بیشتر درگیر می‌شه' : 'Rendering quality and resource use'}
+      className={`inline-flex items-center gap-2 h-9 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] bg-[var(--vr-surface)] px-2.5 text-xs text-[var(--vr-muted)] ${className}`}
+      title={isFa ? 'تنظیم کیفیت نمایش متناسب با توان دستگاه' : 'Rendering quality and resource use'}
     >
-      <Gauge className="w-3.5 h-3.5 text-[#935073] dark:text-[#F6DBC0] shrink-0" aria-hidden="true" />
-      {!compact && <span className="font-medium whitespace-nowrap">{isFa ? 'سرعت و جلوه' : 'Performance'}</span>}
+      <Gauge className="w-3.5 h-3.5 text-[var(--vr-accent)] shrink-0" aria-hidden="true" />
+      {!compact && (
+        <span className="font-medium whitespace-nowrap">{isFa ? 'کیفیت نمایش' : 'Performance'}</span>
+      )}
       <select
         value={mode}
         onChange={(e) => setPerformanceMode(e.target.value as PerfMode)}
         aria-label={isFa ? 'حالت عملکرد' : 'Performance mode'}
-        className="bg-transparent text-[var(--fv-ink)] text-xs font-medium rounded-[8px] outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-[#935073] py-0.5"
+        className="bg-transparent text-[var(--vr-ink)] text-xs font-semibold rounded-[6px] outline-none cursor-pointer py-0.5 min-w-0"
       >
         <option value="auto">{isFa ? `خودکار (${effective.fa})` : `Auto (${effective.en})`}</option>
-        <option value="high">{isFa ? 'کیفیت بالا' : 'High'}</option>
+        <option value="high">{isFa ? 'کامل' : 'Full'}</option>
         <option value="balanced">{isFa ? 'متعادل' : 'Balanced'}</option>
-        <option value="low">{isFa ? 'کم‌مصرف' : 'Low power'}</option>
+        <option value="low">{isFa ? 'سبک' : 'Low power'}</option>
       </select>
     </label>
   );

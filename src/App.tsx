@@ -3,21 +3,40 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { MotionConfig } from 'motion/react';
+import React, { Suspense, lazy, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext.tsx';
-import { AuthModal, WorkspaceOnboarding } from './components/AuthAndOnboarding.tsx';
-import { NotFoundPage } from './components/NotFoundPage.tsx';
 import { PublicLayout } from './components/PublicLayout.tsx';
-import { PublicPages } from './components/PublicPages.tsx';
-import {
-  getPerformanceState,
-  getPerformanceTier,
-  subscribePerformance,
-} from './lib/performance.ts';
+import { Button } from './components/ui/Button.tsx';
+import { Card } from './components/ui/Surface.tsx';
 
-// Route-level boundaries. The landing page and the shell stay in the initial graph;
-// the live-room engine and the dashboard (8 tabs + charts) load on demand.
+// Code-split every route and heavy modal so initial "/" visits stay ultra-lightweight.
+const HomePage = lazy(() =>
+  import('./components/public/HomePage.tsx').then((m) => ({ default: m.HomePage })),
+);
+const ClassesPage = lazy(() =>
+  import('./components/public/ClassesPage.tsx').then((m) => ({ default: m.ClassesPage })),
+);
+const WebinarsPage = lazy(() =>
+  import('./components/public/WebinarsPage.tsx').then((m) => ({ default: m.WebinarsPage })),
+);
+const PricingPage = lazy(() =>
+  import('./components/public/PricingPage.tsx').then((m) => ({ default: m.PricingPage })),
+);
+const HelpPage = lazy(() =>
+  import('./components/public/HelpPage.tsx').then((m) => ({ default: m.HelpPage })),
+);
+const AboutPage = lazy(() =>
+  import('./components/public/AboutPage.tsx').then((m) => ({ default: m.AboutPage })),
+);
+const NotFoundPage = lazy(() =>
+  import('./components/NotFoundPage.tsx').then((m) => ({ default: m.NotFoundPage })),
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthAndOnboarding.tsx').then((m) => ({ default: m.AuthModal })),
+);
+const WorkspaceOnboarding = lazy(() =>
+  import('./components/AuthAndOnboarding.tsx').then((m) => ({ default: m.WorkspaceOnboarding })),
+);
 const LiveRoom = lazy(() =>
   import('./components/LiveRoom.tsx').then((m) => ({ default: m.LiveRoom })),
 );
@@ -28,31 +47,20 @@ const SuperAdminConsole = lazy(() =>
   import('./components/SuperAdminConsole.tsx').then((m) => ({ default: m.SuperAdminConsole })),
 );
 
-const PUBLIC_ROUTES = new Set(['/', '/classes', '/webinars', '/pricing', '/help', '/about']);
-
-/** A deliberately plain fallback: no blur, no motion, paints instantly on weak GPUs. */
 const RouteFallback: React.FC = () => {
   const { locale } = useApp();
   return (
     <div
-      className="min-h-[100dvh] bg-[var(--color-canvas)] text-[var(--color-muted)] flex items-center justify-center p-6"
+      className="min-h-[60dvh] bg-[var(--vr-bg)] text-[var(--vr-muted)] flex items-center justify-center p-6"
       role="status"
       aria-live="polite"
     >
-      <div className="flex items-center gap-3 text-sm">
-        <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-accent)] animate-pulse" aria-hidden="true" />
-        <span>{locale === 'fa' ? 'یه لحظه، داره باز می‌شه…' : 'Loading...'}</span>
+      <div className="flex items-center gap-2.5 text-xs font-medium">
+        <span className="w-2 h-2 rounded-full bg-[var(--vr-primary)] animate-pulse" aria-hidden="true" />
+        <span>{locale === 'fa' ? 'در حال بارگذاری…' : 'Loading…'}</span>
       </div>
     </div>
   );
-};
-
-/** Keeps Motion low-motion on the cheapest profiles without touching component code. */
-const AdaptiveMotion: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState(() => getPerformanceState());
-  useEffect(() => subscribePerformance(setState), []);
-  const reducedMotion = state.reducedMotion || getPerformanceTier() === 'ultra' ? 'always' : 'user';
-  return <MotionConfig reducedMotion={reducedMotion}>{children}</MotionConfig>;
 };
 
 const AppRouter: React.FC = () => {
@@ -79,75 +87,61 @@ const AppRouter: React.FC = () => {
       return (
         <PublicLayout onOpenAuth={openAuth}>
           <NotFoundPage onOpenAuth={openAuth} />
-          <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+          {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
         </PublicLayout>
       );
     }
     return (
       <>
         <LiveRoom sessionId={sessionId} onOpenAuth={openAuth} />
-        <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+        {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
       </>
     );
   }
 
   if (pathname === '/dashboard' || pathname.startsWith('/dashboard/')) {
-    if (authLoading) {
-      return (
-        <div
-          className="min-h-[100dvh] bg-[var(--color-canvas)] text-[var(--color-muted)] flex items-center justify-center p-6"
-          role="status"
-          aria-live="polite"
-        >
-          <div className="flex items-center gap-3 text-sm">
-            <span className="w-2 h-2 rounded-full bg-[var(--color-accent)] animate-pulse" aria-hidden="true" />
-            <span>{isFa ? 'داریم داشبوردت رو آماده می‌کنیم…' : 'Preparing your dashboard…'}</span>
-          </div>
-        </div>
-      );
-    }
+    if (authLoading) return <RouteFallback />;
 
     if (!firebaseUser || isGuest) {
       return (
         <PublicLayout onOpenAuth={openAuth}>
-          <div className="hl-page py-16 sm:py-20">
-            <div className="max-w-[38rem]">
-              <p className="hl-meta">{isFa ? 'داشبورد' : 'Dashboard'}</p>
-              <hr className="hl-rule-strong mt-3" />
-              <h1 className="hl-headline mt-5">
+          <div className="vr-container py-14 sm:py-20">
+            <Card padding="lg" className="max-w-xl space-y-4">
+              <div className="text-xs font-semibold text-[var(--vr-accent)]">{isFa ? 'داشبورد' : 'Dashboard'}</div>
+              <h1 className="text-xl sm:text-2xl font-bold text-[var(--vr-ink)]">
                 {isGuest
                   ? isFa
-                    ? 'مهمان‌ها به داشبورد راه ندارن'
-                    : 'A guest session cannot open the dashboard'
+                    ? 'مهمان‌ها به داشبورد دسترسی ندارند'
+                    : 'Guest sessions cannot open the dashboard'
                   : isFa
-                    ? 'اول وارد شو، بعد بریم سراغ داشبورد'
+                    ? 'برای ورود به داشبورد ابتدا وارد حساب شو'
                     : 'Sign in to open your dashboard'}
               </h1>
-              <p className="hl-body mt-3">
+              <p className="text-sm text-[var(--vr-muted)] leading-relaxed">
                 {isGuest
                   ? isFa
-                    ? 'حساب مهمان موقتیه و نمی‌تونه سازمان بسازه، صورت‌حساب ببینه یا اعضا رو مدیریت کنه.'
-                    : 'Guest sessions are temporary and cannot create workspaces, bill, or manage members.'
+                    ? 'حساب مهمان موقتی است و امکان ساخت سازمان، مدیریت اعضا یا صورت‌حساب ندارد.'
+                    : 'Guest sessions are temporary and cannot manage organizations or billing.'
                   : isFa
-                    ? 'با حساب خودت وارد شو تا کلاس‌ها، اعضا و گزارش‌های آموزشگاهت رو ببینی.'
-                    : 'Sign in with your own account to reach your classes, members and reports.'}
+                    ? 'با حساب کاربری خود وارد شوید تا جلسات، اعضا و گزارش‌های خود را ببینید.'
+                    : 'Sign in with your account to reach your classes, members, and reports.'}
               </p>
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <button type="button" onClick={openAuth} className="hl-btn">
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                <Button variant="primary" size="md" onClick={openAuth}>
                   {isFa ? 'ورود / ثبت‌نام' : 'Sign in / Register'}
-                </button>
+                </Button>
                 {isGuest && (
-                  <button type="button" onClick={() => void signOut()} className="hl-btn-quiet">
+                  <Button variant="secondary" size="md" onClick={() => void signOut()}>
                     {isFa ? 'خروج از حالت مهمان' : 'Exit guest'}
-                  </button>
+                  </Button>
                 )}
-                <button type="button" onClick={() => navigate('/')} className="hl-btn-quiet">
-                  {isFa ? 'برگرد خونه' : 'Home'}
-                </button>
+                <Button variant="ghost" size="md" onClick={() => navigate('/')}>
+                  {isFa ? 'بازگشت به خانه' : 'Home'}
+                </Button>
               </div>
-            </div>
+            </Card>
           </div>
-          <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+          {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
         </PublicLayout>
       );
     }
@@ -159,19 +153,29 @@ const AppRouter: React.FC = () => {
     return <OrganizerDashboard />;
   }
 
-  if (!PUBLIC_ROUTES.has(pathname)) {
-    return (
-      <PublicLayout onOpenAuth={openAuth}>
-        <NotFoundPage onOpenAuth={openAuth} />
-        <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
-      </PublicLayout>
-    );
-  }
+  const renderPublicPage = () => {
+    switch (pathname) {
+      case '/':
+        return <HomePage onOpenAuth={openAuth} />;
+      case '/classes':
+        return <ClassesPage onOpenAuth={openAuth} />;
+      case '/webinars':
+        return <WebinarsPage onOpenAuth={openAuth} />;
+      case '/pricing':
+        return <PricingPage onOpenAuth={openAuth} />;
+      case '/help':
+        return <HelpPage />;
+      case '/about':
+        return <AboutPage />;
+      default:
+        return <NotFoundPage onOpenAuth={openAuth} />;
+    }
+  };
 
   return (
     <PublicLayout onOpenAuth={openAuth}>
-      <PublicPages onOpenAuth={openAuth} />
-      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      {renderPublicPage()}
+      {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
     </PublicLayout>
   );
 };
@@ -179,12 +183,9 @@ const AppRouter: React.FC = () => {
 export default function App() {
   return (
     <AppProvider>
-      <AdaptiveMotion>
-        <Suspense fallback={<RouteFallback />}>
-          <AppRouter />
-        </Suspense>
-      </AdaptiveMotion>
+      <Suspense fallback={<RouteFallback />}>
+        <AppRouter />
+      </Suspense>
     </AppProvider>
   );
 }
-

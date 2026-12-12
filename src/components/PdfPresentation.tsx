@@ -77,7 +77,6 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
         }
         loadingTask = pdfjsLib.getDocument({
           data: bytes,
-          isEvalSupported: false,
           useSystemFonts: true,
           disableAutoFetch: false,
         });
@@ -151,9 +150,10 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
         if (!context) throw new Error('Canvas rendering is not available in this browser.');
         context.fillStyle = '#FFFFFF';
         context.fillRect(0, 0, canvas.width, canvas.height);
-        renderTask = page.render({ canvas, viewport });
-        renderTaskRef.current = renderTask;
-        await renderTask.promise;
+        const task = page.render({ canvas, viewport });
+        renderTask = task;
+        renderTaskRef.current = task;
+        await task.promise;
         if (cancelled) return;
         setBackdropUrl(canvas.toDataURL('image/jpeg', 0.94));
         setError('');
@@ -182,8 +182,8 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
   if (error) {
     return (
       <div className="h-full min-h-[320px] flex flex-col items-center justify-center gap-3 p-6 text-center">
-        <div className="text-rose-500 font-semibold">{isFa ? 'باز کردن PDF ناموفق بود' : 'PDF could not be opened'}</div>
-        <p className="max-w-xl text-xs text-[var(--fv-muted)]">{error}</p>
+        <div className="text-[var(--vr-danger)] font-semibold">{isFa ? 'باز کردن PDF ناموفق بود' : 'PDF could not be opened'}</div>
+        <p className="max-w-xl text-xs text-[var(--vr-muted)]">{error}</p>
       </div>
     );
   }
@@ -191,8 +191,8 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
   return (
     <div ref={hostRef} className="h-full min-h-0 w-full relative">
       {loading || !pdfDocument || !backdropUrl || !aspectRatio ? (
-        <div className="h-full min-h-[320px] flex flex-col items-center justify-center gap-3 text-[var(--fv-muted)]">
-          <div className="w-9 h-9 rounded-full border-[3px] border-[#935073]/20 border-t-[#935073] animate-spin" />
+        <div className="h-full min-h-[320px] flex flex-col items-center justify-center gap-3 text-[var(--vr-muted)]">
+          <div className="w-9 h-9 rounded-full border-[3px] border-[var(--vr-accent)]/20 border-t-[var(--vr-primary)] animate-spin" />
           <span className="text-sm">{isFa ? 'در حال آماده‌سازی سند...' : 'Preparing PDF presentation…'}</span>
         </div>
       ) : (

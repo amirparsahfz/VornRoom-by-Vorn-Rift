@@ -148,7 +148,7 @@ Verification performed:
 
 - `npm run test:payments`: 7/7 pass (Rial conversion, request error, verify 100/101, verify failure, network error, mode resolver, start-pay URL).
 - `npx tsc --noEmit`: exit 0. `npx vite build`: success, no `dist/src`.
-- Copy grep: no `?????`, `Toman · Jalali · RTL`, marketing `?? ?????`/`Toman`, or sandbox wording left; price labels still render `?????` via `formatToman`.
+- Copy grep: no `?????`, `Toman ï¿½ Jalali ï¿½ RTL`, marketing `?? ?????`/`Toman`, or sandbox wording left; price labels still render `?????` via `formatToman`.
 - Production smoke (no merchant ID, port 4190): `/api/health/live` 200, `/` 200, platform config `paymentMode: 'unconfigured'`, both payment callbacks 404.
 - Production smoke (dummy 36-char merchant ID, port 4191): platform config `paymentMode: 'zarinpal'`; unknown authority redirects to `/dashboard?billing=failed` and `/webinars?payment=failed`.
 - Development smoke (port 4192): platform config `paymentMode: 'simulation'`.

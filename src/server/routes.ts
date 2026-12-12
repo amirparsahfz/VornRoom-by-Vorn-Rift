@@ -3884,8 +3884,8 @@ export function registerRoutes(app: Express) {
       }
       const name = String(req.body?.name || 'Integration Key').trim().slice(0, 80);
       const allowedScopes = new Set(['sessions:read', 'attendance:read']);
-      const requestedScopes = Array.isArray(req.body?.scopes)
-        ? [...new Set(req.body.scopes.map(String))]
+      const requestedScopes: string[] = Array.isArray(req.body?.scopes)
+        ? [...new Set<string>(req.body.scopes.map((s: unknown) => String(s)))]
         : ['sessions:read', 'attendance:read'];
       if (requestedScopes.some((scope) => !allowedScopes.has(scope))) {
         res.status(400).json({ error: 'One or more API scopes are unsupported.' });

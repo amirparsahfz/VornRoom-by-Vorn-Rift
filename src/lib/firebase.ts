@@ -91,8 +91,3 @@ export async function getOptionalFirebaseIdToken(): Promise<string | null> {
     return null;
   }
 }
-
-export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  const mod = await import('./authClient.ts');
-  return mod.authFetch(input, init);
-}

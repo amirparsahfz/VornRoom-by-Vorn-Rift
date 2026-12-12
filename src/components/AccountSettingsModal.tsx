@@ -1,18 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import {
-  KeyRound,
-  LogOut,
-  Monitor,
-  Shield,
-  Trash2,
-  User,
-  UserX,
-  X,
-} from 'lucide-react';
+import { KeyRound, LogOut, Monitor, Shield, Trash2, User, UserX } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { authFetch } from '../lib/authClient.ts';
 import { formatDateTime } from '../shared/i18n.ts';
 import type { UserSessionRecord } from '../shared/types.ts';
+import { Button } from './ui/Button.tsx';
+import { SegmentedControl } from './ui/DataDisplay.tsx';
+import { FormField, Input, PasswordInput, Select } from './ui/FormControls.tsx';
+import { AlertBanner, ConfirmDialog, Modal } from './ui/Overlay.tsx';
+import { Avatar, Card, StatusBadge } from './ui/Surface.tsx';
 
 interface AccountSettingsModalProps {
   open: boolean;
@@ -54,6 +50,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
 
   // Danger zone
   const [dangerPassword, setDangerPassword] = useState('');
+  const [confirmAction, setConfirmAction] = useState<'deactivate' | 'delete' | null>(null);
 
   useEffect(() => {
     if (!open || !profile) return;
@@ -74,7 +71,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
     }
   }, [open, profile, isGuest]);
 
-  if (!open || !profile) return null;
+  if (!profile) return null;
 
   const clearAlerts = () => {
     setMsg('');
@@ -102,7 +99,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Update failed');
       await refreshMe();
-      setMsg(isFa ? 'پروفایلت ذخیره شد.' : 'Profile updated.');
+      setMsg(isFa ? 'پروفایل با موفقیت ذخیره شد.' : 'Profile updated.');
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed');
     } finally {
@@ -123,7 +120,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
       if (!resp.ok) throw new Error(data.error || 'Username update failed');
       await refreshMe();
       setUsernameCurrentPw('');
-      setMsg(isFa ? 'نام کاربری‌ت عوض شد.' : 'Username updated.');
+      setMsg(isFa ? 'نام کاربری تغییر یافت.' : 'Username updated.');
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed');
     } finally {
@@ -135,7 +132,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
     e.preventDefault();
     clearAlerts();
     if (newPassword !== confirmPassword) {
-      setErr(isFa ? 'رمز جدید و تکرارش با هم نمی‌خونن.' : 'Passwords do not match.');
+      setErr(isFa ? 'رمز جدید و تکرار آن یکسان نیستند.' : 'Passwords do not match.');
       return;
     }
     setBusy(true);
@@ -150,7 +147,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setMsg(isFa ? 'رمزت عوض شد.' : 'Password changed.');
+      setMsg(isFa ? 'رمز عبور تغییر یافت.' : 'Password changed.');
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed');
     } finally {
@@ -183,7 +180,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
       setMfaOtpUri('');
       setMfaCode('');
       await refreshMe();
-      setMsg(isFa ? 'تأیید دومرحله‌ای روشن شد. امنیتت بیشتر شد!' : 'MFA enabled.');
+      setMsg(isFa ? 'تأیید دومرحله‌ای فعال شد.' : 'MFA enabled.');
     } else {
       setErr(data.error || 'Verification failed');
     }
@@ -200,7 +197,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
     if (resp.ok) {
       setMfaDisablePw('');
       await refreshMe();
-      setMsg(isFa ? 'تأیید دومرحله‌ای خاموش شد.' : 'MFA disabled.');
+      setMsg(isFa ? 'تأیید دومرحله‌ای غیرفعال شد.' : 'MFA disabled.');
     } else {
       setErr(data.error || 'Disable failed');
     }
@@ -209,322 +206,330 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
   const handleRevokeSession = async (id: string) => {
     clearAlerts();
     const resp = await authFetch(`/api/auth/sessions/${id}`, { method: 'DELETE' });
-    if (resp.ok) {
-      setSessions((prev) => prev.filter((s) => s.id !== id));
-    }
+    if (resp.ok) setSessions((prev) => prev.filter((s) => s.id !== id));
   };
 
   const handleDeactivate = async () => {
     clearAlerts();
-    const resp = await authFetch('/api/auth/deactivate', {
-      method: 'POST',
-      body: JSON.stringify({ password: dangerPassword }),
-    });
-    const data = await resp.json();
-    if (!resp.ok) {
-      setErr(data.error || 'Deactivation failed');
-      return;
+    setBusy(true);
+    try {
+      const resp = await authFetch('/api/auth/deactivate', {
+        method: 'POST',
+        body: JSON.stringify({ password: dangerPassword }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setErr(data.error || 'Deactivation failed');
+        setConfirmAction(null);
+        return;
+      }
+      setConfirmAction(null);
+      onClose();
+      await signOut();
+    } finally {
+      setBusy(false);
     }
-    onClose();
-    await signOut();
   };
 
   const handleDeleteAccount = async () => {
     clearAlerts();
-    const resp = await authFetch('/api/auth/account', {
-      method: 'DELETE',
-      body: JSON.stringify({ password: dangerPassword }),
-    });
-    const data = await resp.json();
-    if (!resp.ok) {
-      setErr(data.error || 'Account deletion failed');
-      return;
+    setBusy(true);
+    try {
+      const resp = await authFetch('/api/auth/account', {
+        method: 'DELETE',
+        body: JSON.stringify({ password: dangerPassword }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setErr(data.error || 'Account deletion failed');
+        setConfirmAction(null);
+        return;
+      }
+      setConfirmAction(null);
+      onClose();
+      await signOut();
+    } finally {
+      setBusy(false);
     }
-    onClose();
-    await signOut();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#160A1A]/65 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="fv-glass w-full max-w-2xl rounded-[28px] p-6 pb-safe space-y-5 max-h-[90dvh] overflow-y-auto fv-palette-scroll relative">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="absolute top-4 end-4 h-9 w-9 rounded-[11px] fv-solid-panel inline-flex items-center justify-center cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-[14px] bg-[#502D55] text-[#F8F4E9] flex items-center justify-center font-bold">
-            {(profile.displayName || profile.username || 'V').slice(0, 1).toUpperCase()}
-          </div>
-          <div>
-            <h2 className="text-lg font-bold">{isFa ? 'تنظیمات حساب' : 'Account Settings'}</h2>
-            <div className="text-xs text-[var(--fv-muted)] font-mono-tabular">
-              @{profile.username || profile.uid} · {profile.platformRole}
+    <>
+      <Modal
+        open={open}
+        onClose={onClose}
+        size="lg"
+        closeLabel={isFa ? 'بستن' : 'Close'}
+        title={
+          <div className="flex items-center gap-3">
+            <Avatar name={profile.displayName || profile.username || 'V'} src={profile.avatarUrl} size="md" />
+            <div>
+              <div>{isFa ? 'تنظیمات حساب کاربری' : 'Account Settings'}</div>
+              <div className="text-xs font-normal text-[var(--vr-muted)] font-mono-tabular">
+                @{profile.username || profile.uid} · {profile.platformRole}
+              </div>
             </div>
           </div>
-        </div>
-
-        {isGuest ? (
-          <div className="p-4 rounded-[16px] fv-glass-blue text-sm space-y-3">
-            <p>{isFa ? 'الان مهمانی و حسابت موقتیه. برای مدیریت پروفایل و رمز، یه حساب دائمی بساز.' : 'You are browsing with a temporary guest session.'}</p>
-            <button type="button" onClick={() => { onClose(); void signOut(); }} className="h-10 px-4 rounded-[12px] vd-btn-primary text-xs font-semibold cursor-pointer">
-              {isFa ? 'خروج از حالت مهمان' : 'Exit Guest Session'}
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-1.5 p-1 rounded-[14px] fv-solid-panel">
-              {[
-                { id: 'profile', icon: User, label: isFa ? 'پروفایل' : 'Profile' },
-                { id: 'security', icon: Shield, label: isFa ? 'امنیت و رمز' : 'Security' },
-                { id: 'sessions', icon: Monitor, label: isFa ? 'نشست‌های فعال' : 'Sessions' },
-                { id: 'danger', icon: UserX, label: isFa ? 'وضعیت حساب' : 'Account' },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      clearAlerts();
-                      setTab(item.id as typeof tab);
-                    }}
-                    className={`h-9 px-3 rounded-[10px] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      tab === item.id
-                        ? 'bg-[#502D55] dark:bg-[#935073] text-[#F8F4E9]'
-                        : 'text-[var(--fv-muted)] hover:text-[var(--fv-ink)]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {profile.mustChangePassword && (
-              <div className="p-3 rounded-[12px] bg-amber-500/15 border border-amber-400/40 text-xs text-amber-800 dark:text-amber-200">
+        }
+      >
+        <div className="space-y-4">
+          {isGuest ? (
+            <Card padding="md" variant="subtle" className="space-y-3">
+              <p className="text-sm text-[var(--vr-ink)]">
                 {isFa
-                  ? 'مدیر پلتفرم خواسته رمزت رو عوض کنی. از بخش «امنیت و رمز» یه رمز تازه بذار.'
-                  : 'An administrator requires you to change your password in the Security tab.'}
-              </div>
-            )}
+                  ? 'شما با نشست موقت مهمان وارد شده‌اید. برای مدیریت پروفایل و رمز، حساب دائمی بسازید.'
+                  : 'You are browsing with a temporary guest session.'}
+              </p>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  onClose();
+                  void signOut();
+                }}
+              >
+                {isFa ? 'خروج از حالت مهمان' : 'Exit Guest Session'}
+              </Button>
+            </Card>
+          ) : (
+            <>
+              <SegmentedControl
+                value={tab}
+                onChange={(v) => {
+                  clearAlerts();
+                  setTab(v);
+                }}
+                options={[
+                  { value: 'profile', icon: <User className="w-3.5 h-3.5" />, label: isFa ? 'پروفایل' : 'Profile' },
+                  { value: 'security', icon: <Shield className="w-3.5 h-3.5" />, label: isFa ? 'امنیت و رمز' : 'Security' },
+                  { value: 'sessions', icon: <Monitor className="w-3.5 h-3.5" />, label: isFa ? 'نشست‌ها' : 'Sessions' },
+                  { value: 'danger', icon: <UserX className="w-3.5 h-3.5" />, label: isFa ? 'وضعیت حساب' : 'Account' },
+                ]}
+              />
 
-            {msg && <div className="p-3 rounded-[12px] bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-700 dark:text-emerald-200">{msg}</div>}
-            {err && <div className="p-3 rounded-[12px] bg-rose-500/12 border border-rose-400/35 text-xs text-rose-700 dark:text-rose-200">{err}</div>}
-
-            {tab === 'profile' && (
-              <form onSubmit={handleSaveProfile} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">{isFa ? 'اسمی که بقیه می‌بینن' : 'Display Name'}</label>
-                    <input
-                      required
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">{isFa ? 'ایمیل (اگه خواستی)' : 'Email (optional)'}</label>
-                    <input
-                      type="email"
-                      dir="ltr"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">{isFa ? 'نام' : 'First Name'}</label>
-                    <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-sm" />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">{isFa ? 'نام خانوادگی' : 'Last Name'}</label>
-                    <input value={lastName} onChange={(e) => setLastName(e.target.value)} className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-sm" />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">{isFa ? 'شماره تماس (اگه خواستی)' : 'Phone'}</label>
-                    <input dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-sm" />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">{isFa ? 'لینک آواتار' : 'Avatar URL'}</label>
-                    <input dir="ltr" type="url" value={avatarUrl} onChange={(e) => setAvatarUrl(e.target.value)} className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-sm" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">{isFa ? 'زبان رابط' : 'Language'}</label>
-                    <select value={locale} onChange={(e) => setLocale(e.target.value as 'fa' | 'en')} className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-xs">
-                      <option value="fa">فارسی (RTL)</option>
-                      <option value="en">English (LTR)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium">{isFa ? 'ظاهر' : 'Theme'}</label>
-                    <select value={theme} onChange={(e) => setTheme(e.target.value as 'light' | 'dark' | 'system')} className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-xs">
-                      <option value="system">{isFa ? 'مثل دستگاهم' : 'System'}</option>
-                      <option value="light">{isFa ? 'روشن' : 'Light'}</option>
-                      <option value="dark">{isFa ? 'تاریک' : 'Dark'}</option>
-                    </select>
-                  </div>
-                </div>
-
-                <button type="submit" disabled={busy} className="h-10 px-5 rounded-[12px] vd-btn-primary text-xs font-semibold cursor-pointer">
-                  {isFa ? 'ذخیره‌ی پروفایل' : 'Save Profile'}
-                </button>
-              </form>
-            )}
-
-            {tab === 'security' && (
-              <div className="space-y-5">
-                <form onSubmit={handleChangeUsername} className="p-4 rounded-[16px] fv-solid-panel space-y-3">
-                  <div className="text-xs font-bold">{isFa ? 'تغییر نام کاربری' : 'Change Username'}</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <input required dir="ltr" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="new_username" className="h-10 px-3 rounded-[10px] vd-surface-input text-xs" />
-                    <input type="password" dir="ltr" value={usernameCurrentPw} onChange={(e) => setUsernameCurrentPw(e.target.value)} placeholder={isFa ? 'رمز عبور فعلی' : 'Current password'} className="h-10 px-3 rounded-[10px] vd-surface-input text-xs" />
-                  </div>
-                  <button type="submit" disabled={busy} className="h-9 px-4 rounded-[10px] fv-glass-blue text-xs font-semibold cursor-pointer">
-                    {isFa ? 'به‌روزرسانی نام کاربری' : 'Update Username'}
-                  </button>
-                </form>
-
-                <form onSubmit={handleChangePassword} className="p-4 rounded-[16px] fv-solid-panel space-y-3">
-                  <div className="text-xs font-bold flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>{isFa ? 'تغییر رمز عبور' : 'Change Password'}</span>
-                  </div>
-                  <input type="password" dir="ltr" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder={isFa ? 'رمز عبور فعلی' : 'Current password'} className="w-full h-10 px-3 rounded-[10px] vd-surface-input text-xs" />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <input required type="password" dir="ltr" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={isFa ? 'رمز عبور جدید' : 'New password'} className="h-10 px-3 rounded-[10px] vd-surface-input text-xs" />
-                    <input required type="password" dir="ltr" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder={isFa ? 'تکرار رمز جدید' : 'Confirm password'} className="h-10 px-3 rounded-[10px] vd-surface-input text-xs" />
-                  </div>
-                  <button type="submit" disabled={busy} className="h-9 px-4 rounded-[10px] vd-btn-primary text-xs font-semibold cursor-pointer">
-                    {isFa ? 'رمز جدید رو ذخیره کن' : 'Update Password'}
-                  </button>
-                </form>
-
-                <div className="p-4 rounded-[16px] fv-solid-panel space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="text-xs font-bold">{isFa ? 'احراز هویت دو مرحله‌ای (TOTP MFA)' : 'Two-Factor Authentication (TOTP)'}</div>
-                    <span className="text-[11px] font-medium">
-                      {profile.mfaEnabled ? (isFa ? 'فعال' : 'Enabled') : isFa ? 'غیرفعال' : 'Disabled'}
-                    </span>
-                  </div>
-                  {!profile.mfaEnabled ? (
-                    mfaSetupSecret ? (
-                      <form onSubmit={handleVerifyMfa} className="space-y-2.5 text-xs">
-                        <div className="p-2.5 rounded-[10px] fv-glass-blue font-mono-tabular break-all">
-                          <div>Secret: {mfaSetupSecret}</div>
-                          <div className="text-[10px] text-[var(--fv-muted)] mt-1">{mfaOtpUri}</div>
-                        </div>
-                        <div className="flex gap-2">
-                          <input required dir="ltr" maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} placeholder="6-digit OTP" className="flex-1 h-9 px-3 rounded-[10px] vd-surface-input font-mono-tabular" />
-                          <button type="submit" className="h-9 px-4 rounded-[10px] vd-btn-primary font-semibold cursor-pointer">{isFa ? 'تایید و فعال‌سازی' : 'Verify'}</button>
-                        </div>
-                      </form>
-                    ) : (
-                      <button type="button" onClick={handleStartMfa} className="h-9 px-4 rounded-[10px] fv-glass-blue text-xs font-semibold cursor-pointer">
-                        {isFa ? 'راه‌اندازی TOTP Authenticator' : 'Set up TOTP MFA'}
-                      </button>
-                    )
-                  ) : (
-                    <form onSubmit={handleDisableMfa} className="flex gap-2">
-                      <input type="password" dir="ltr" value={mfaDisablePw} onChange={(e) => setMfaDisablePw(e.target.value)} placeholder={isFa ? 'رمز عبور برای غیرفعال‌سازی' : 'Current password'} className="flex-1 h-9 px-3 rounded-[10px] vd-surface-input text-xs" />
-                      <button type="submit" className="h-9 px-4 rounded-[10px] bg-rose-600 text-white text-xs font-semibold cursor-pointer">{isFa ? 'غیرفعال‌سازی' : 'Disable'}</button>
-                    </form>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {tab === 'sessions' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">{isFa ? 'دستگاه‌ها و نشست‌های فعال' : 'Active Devices & Sessions'}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      void signOutAll();
-                    }}
-                    className="h-8 px-3 rounded-[10px] bg-rose-600 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>{isFa ? 'خروج از همه دستگاه‌ها' : 'Log out all devices'}</span>
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {sessions.map((s) => (
-                    <div key={s.id} className="p-3 rounded-[14px] fv-solid-panel flex items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0">
-                        <div className="font-medium truncate">
-                          {s.userAgent || (isFa ? 'مرورگر وب' : 'Web Browser')} {s.isCurrent ? (isFa ? '(نشست فعلی)' : '(Current)') : ''}
-                        </div>
-                        <div className="text-[11px] text-[var(--fv-muted)] font-mono-tabular">
-                          {s.ipAddress || '-'} · {formatDateTime(s.lastActiveAt, locale)}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRevokeSession(s.id)}
-                        className="h-8 px-3 rounded-[9px] fv-glass-blue text-xs cursor-pointer shrink-0"
-                      >
-                        {isFa ? 'لغو' : 'Revoke'}
-                      </button>
-                    </div>
-                  ))}
-                  {sessions.length === 0 && (
-                    <div className="text-xs text-[var(--fv-muted)] py-4 text-center">
-                      {isFa ? 'هیچ نشست فعالی نیست.' : 'No active sessions found.'}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {tab === 'danger' && (
-              <div className="space-y-4 p-4 rounded-[16px] border border-rose-400/35 bg-rose-500/8">
-                <div className="text-xs text-[var(--fv-muted)]">
+              {profile.mustChangePassword && (
+                <AlertBanner tone="warning">
                   {isFa
-                    ? 'برای غیرفعال کردن موقت یا حذف دائمی حساب، رمز فعلیت رو وارد کن.'
-                    : 'Enter your current password to deactivate or permanently delete your account.'}
+                    ? 'مدیر پلتفرم تغییر رمز عبور را برای حساب شما الزامی کرده است.'
+                    : 'An administrator requires you to change your password in Security.'}
+                </AlertBanner>
+              )}
+
+              {msg && <AlertBanner tone="success">{msg}</AlertBanner>}
+              {err && <AlertBanner tone="danger">{err}</AlertBanner>}
+
+              {tab === 'profile' && (
+                <form onSubmit={handleSaveProfile} className="space-y-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <FormField label={isFa ? 'نام نمایشی' : 'Display Name'} required>
+                      <Input required value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                    </FormField>
+                    <FormField label={isFa ? 'ایمیل' : 'Email'}>
+                      <Input type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} />
+                    </FormField>
+                    <FormField label={isFa ? 'نام' : 'First Name'}>
+                      <Input value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+                    </FormField>
+                    <FormField label={isFa ? 'نام خانوادگی' : 'Last Name'}>
+                      <Input value={lastName} onChange={(e) => setLastName(e.target.value)} />
+                    </FormField>
+                    <FormField label={isFa ? 'شماره تماس' : 'Phone'}>
+                      <Input dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                    </FormField>
+                    <FormField label={isFa ? 'لینک آواتار' : 'Avatar URL'}>
+                      <Input dir="ltr" type="url" value={avatarUrl} onChange={(e) => setAvatarUrl(e.target.value)} />
+                    </FormField>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <FormField label={isFa ? 'زبان رابط' : 'Language'}>
+                      <Select value={locale} onChange={(e) => setLocale(e.target.value as 'fa' | 'en')}>
+                        <option value="fa">فارسی (RTL)</option>
+                        <option value="en">English (LTR)</option>
+                      </Select>
+                    </FormField>
+                    <FormField label={isFa ? 'پوسته' : 'Theme'}>
+                      <Select value={theme} onChange={(e) => setTheme(e.target.value as 'light' | 'dark' | 'system')}>
+                        <option value="system">{isFa ? 'سیستم' : 'System'}</option>
+                        <option value="light">{isFa ? 'روشن' : 'Light'}</option>
+                        <option value="dark">{isFa ? 'تاریک' : 'Dark'}</option>
+                      </Select>
+                    </FormField>
+                  </div>
+
+                  <Button type="submit" variant="primary" size="md" loading={busy}>
+                    {isFa ? 'ذخیره‌ی پروفایل' : 'Save Profile'}
+                  </Button>
+                </form>
+              )}
+
+              {tab === 'security' && (
+                <div className="space-y-4">
+                  <Card padding="md" variant="subtle">
+                    <form onSubmit={handleChangeUsername} className="space-y-3">
+                      <div className="text-xs font-bold text-[var(--vr-ink)]">{isFa ? 'تغییر نام کاربری' : 'Change Username'}</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <Input inputSize="sm" required dir="ltr" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="new_username" />
+                        <PasswordInput inputSize="sm" dir="ltr" value={usernameCurrentPw} onChange={(e) => setUsernameCurrentPw(e.target.value)} placeholder={isFa ? 'رمز فعلی' : 'Current password'} />
+                      </div>
+                      <Button type="submit" variant="secondary" size="sm" loading={busy}>
+                        {isFa ? 'به‌روزرسانی نام کاربری' : 'Update Username'}
+                      </Button>
+                    </form>
+                  </Card>
+
+                  <Card padding="md" variant="subtle">
+                    <form onSubmit={handleChangePassword} className="space-y-3">
+                      <div className="text-xs font-bold flex items-center gap-1.5 text-[var(--vr-ink)]">
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>{isFa ? 'تغییر رمز عبور' : 'Change Password'}</span>
+                      </div>
+                      <PasswordInput inputSize="sm" dir="ltr" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder={isFa ? 'رمز عبور فعلی' : 'Current password'} />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <PasswordInput inputSize="sm" required dir="ltr" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={isFa ? 'رمز جدید' : 'New password'} />
+                        <PasswordInput inputSize="sm" required dir="ltr" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder={isFa ? 'تکرار رمز جدید' : 'Confirm password'} />
+                      </div>
+                      <Button type="submit" variant="primary" size="sm" loading={busy}>
+                        {isFa ? 'ذخیره‌ی رمز جدید' : 'Update Password'}
+                      </Button>
+                    </form>
+                  </Card>
+
+                  <Card padding="md" variant="subtle" className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--vr-ink)]">
+                        {isFa ? 'احراز هویت دو مرحله‌ای (TOTP)' : 'Two-Factor Authentication (TOTP)'}
+                      </span>
+                      <StatusBadge tone={profile.mfaEnabled ? 'success' : 'neutral'}>
+                        {profile.mfaEnabled ? (isFa ? 'فعال' : 'Enabled') : isFa ? 'غیرفعال' : 'Disabled'}
+                      </StatusBadge>
+                    </div>
+                    {!profile.mfaEnabled ? (
+                      mfaSetupSecret ? (
+                        <form onSubmit={handleVerifyMfa} className="space-y-2.5 text-xs">
+                          <div className="p-2.5 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] font-mono-tabular break-all">
+                            <div>Secret: {mfaSetupSecret}</div>
+                            <div className="text-[11px] text-[var(--vr-muted)] mt-1">{mfaOtpUri}</div>
+                          </div>
+                          <div className="flex gap-2">
+                            <Input inputSize="sm" required dir="ltr" maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} placeholder="6-digit OTP" className="font-mono-tabular flex-1" />
+                            <Button type="submit" variant="primary" size="sm">{isFa ? 'تایید و فعال‌سازی' : 'Verify'}</Button>
+                          </div>
+                        </form>
+                      ) : (
+                        <Button variant="secondary" size="sm" onClick={() => void handleStartMfa()}>
+                          {isFa ? 'راه‌اندازی TOTP Authenticator' : 'Set up TOTP MFA'}
+                        </Button>
+                      )
+                    ) : (
+                      <form onSubmit={handleDisableMfa} className="flex gap-2">
+                        <PasswordInput inputSize="sm" dir="ltr" value={mfaDisablePw} onChange={(e) => setMfaDisablePw(e.target.value)} placeholder={isFa ? 'رمز فعلی' : 'Current password'} className="flex-1" />
+                        <Button type="submit" variant="destructive" size="sm">{isFa ? 'غیرفعال‌سازی' : 'Disable'}</Button>
+                      </form>
+                    )}
+                  </Card>
                 </div>
-                <input
-                  type="password"
-                  dir="ltr"
-                  value={dangerPassword}
-                  onChange={(e) => setDangerPassword(e.target.value)}
-                  placeholder={isFa ? 'رمز عبور تایید' : 'Confirm password'}
-                  className="w-full h-10 px-3 rounded-[11px] vd-surface-input text-xs"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={handleDeactivate}
-                    className="h-10 px-4 rounded-[11px] bg-amber-600 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    {isFa ? 'غیرفعال‌سازی موقت حساب' : 'Deactivate Account'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDeleteAccount}
-                    className="h-10 px-4 rounded-[11px] bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{isFa ? 'حذف و ناشناس‌سازی دائمی' : 'Delete Account Permanently'}</span>
-                  </button>
+              )}
+
+              {tab === 'sessions' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--vr-ink)]">
+                      {isFa ? 'دستگاه‌ها و نشست‌های فعال' : 'Active Devices & Sessions'}
+                    </span>
+                    <Button
+                      variant="destructive"
+                      size="xs"
+                      leftIcon={<LogOut className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        onClose();
+                        void signOutAll();
+                      }}
+                    >
+                      {isFa ? 'خروج از همه دستگاه‌ها' : 'Log out all devices'}
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    {sessions.map((s) => (
+                      <Card key={s.id} padding="sm" className="flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-medium truncate text-[var(--vr-ink)]">
+                            {s.userAgent || (isFa ? 'مرورگر وب' : 'Web Browser')}{' '}
+                            {s.isCurrent && <StatusBadge tone="primary">{isFa ? 'فعلی' : 'Current'}</StatusBadge>}
+                          </div>
+                          <div className="text-[11px] text-[var(--vr-muted)] font-mono-tabular mt-0.5">
+                            {s.ipAddress || '-'} · {formatDateTime(s.lastActiveAt, locale)}
+                          </div>
+                        </div>
+                        <Button variant="secondary" size="xs" onClick={() => void handleRevokeSession(s.id)}>
+                          {isFa ? 'لغو' : 'Revoke'}
+                        </Button>
+                      </Card>
+                    ))}
+                    {sessions.length === 0 && (
+                      <div className="text-xs text-[var(--vr-muted)] py-4 text-center">
+                        {isFa ? 'نشست فعالی ثبت نشده است.' : 'No active sessions found.'}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </div>
+              )}
+
+              {tab === 'danger' && (
+                <Card padding="md" className="space-y-4 border-[var(--vr-danger)]/35 bg-[var(--vr-danger-soft)]">
+                  <p className="text-xs text-[var(--vr-ink)] leading-relaxed">
+                    {isFa
+                      ? 'برای غیرفعال‌سازی موقت یا حذف دائمی حساب، رمز عبور فعلی خود را وارد کنید.'
+                      : 'Enter your current password to deactivate or permanently delete your account.'}
+                  </p>
+                  <PasswordInput
+                    inputSize="sm"
+                    dir="ltr"
+                    value={dangerPassword}
+                    onChange={(e) => setDangerPassword(e.target.value)}
+                    placeholder={isFa ? 'رمز عبور تایید' : 'Confirm password'}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" size="sm" onClick={() => setConfirmAction('deactivate')}>
+                      {isFa ? 'غیرفعال‌سازی موقت' : 'Deactivate Account'}
+                    </Button>
+                    <Button variant="destructive" size="sm" leftIcon={<Trash2 className="w-3.5 h-3.5" />} onClick={() => setConfirmAction('delete')}>
+                      {isFa ? 'حذف دائمی حساب' : 'Delete Account Permanently'}
+                    </Button>
+                  </div>
+                </Card>
+              )}
+            </>
+          )}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => (confirmAction === 'delete' ? void handleDeleteAccount() : void handleDeactivate())}
+        busy={busy}
+        title={
+          confirmAction === 'delete'
+            ? isFa
+              ? 'حذف دائمی حساب کاربری؟'
+              : 'Permanently delete account?'
+            : isFa
+              ? 'غیرفعال‌سازی موقت حساب؟'
+              : 'Deactivate account?'
+        }
+        description={
+          confirmAction === 'delete'
+            ? isFa
+              ? 'این عملیات غیرقابل بازگشت است و اطلاعات حساب شما ناشناس‌سازی می‌شود.'
+              : 'This action cannot be undone and anonymizes your account records.'
+            : isFa
+              ? 'حساب شما موقتاً غیرفعال می‌شود و از نشست فعلی خارج خواهید شد.'
+              : 'Your account will be suspended and signed out immediately.'
+        }
+        confirmLabel={confirmAction === 'delete' ? (isFa ? 'حذف دائمی' : 'Delete Permanently') : isFa ? 'غیرفعال کن' : 'Deactivate'}
+        cancelLabel={isFa ? 'انصراف' : 'Cancel'}
+      />
+    </>
   );
 };
