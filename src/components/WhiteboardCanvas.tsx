@@ -89,6 +89,14 @@ interface WhiteboardCanvasProps {
   canNavigatePages?: boolean;
   allowImageBackdrop?: boolean;
   onPageIndexChange?: (pageIndex: number) => void;
+  controlledPageIndex?: number | null;
+  hidePageControls?: boolean;
+  explicitSurfaceSize?: { width: number; height: number } | null;
+  viewportRef?: React.RefObject<HTMLDivElement | null>;
+  onViewportScroll?: React.UIEventHandler<HTMLDivElement>;
+  onViewportWheel?: React.WheelEventHandler<HTMLDivElement>;
+  panMode?: boolean;
+  canPan?: boolean;
 }
 
 const LOGICAL_W = 1280;
@@ -124,31 +132,47 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   canNavigatePages = true,
   allowImageBackdrop = true,
   onPageIndexChange,
+  controlledPageIndex = null,
+  hidePageControls = false,
+  explicitSurfaceSize = null,
+  viewportRef,
+  onViewportScroll,
+  onViewportWheel,
+  panMode = false,
+  canPan = true,
 }) => {
   const isFa = locale === 'fa';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const surfaceContainerRef = useRef<HTMLDivElement | null>(null);
+  const internalSurfaceContainerRef = useRef<HTMLDivElement | null>(null);
+  const surfaceContainerRef = viewportRef ?? internalSurfaceContainerRef;
   const backdropImageRef = useRef<HTMLImageElement | null>(null);
   const [surfaceSize, setSurfaceSize] = useState({ width: 0, height: 0 });
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const [pageIndex, setPageIndex] = useState(0);
+  const [internalPageIndex, setInternalPageIndex] = useState(0);
   const [pageCount, setPageCount] = useState(pageCountOverride ?? 4);
   const [followHostPage, setFollowHostPage] = useState(true);
+  const pageIndex =
+    typeof controlledPageIndex === 'number'
+      ? Math.max(0, Math.min(pageCount - 1, Math.trunc(controlledPageIndex)))
+      : internalPageIndex;
   const [tool, setTool] = useState<ToolType>('pen');
   const [color, setColor] = useState('#502D55');
   const [strokeWidth, setStrokeWidth] = useState(3);
   const [fontSize, setFontSize] = useState(24);
   const [defaultTextDir, setDefaultTextDir] = useState<'rtl' | 'ltr' | 'auto'>('auto');
-  const [localRedoStack, setLocalRedoStack] = useState<BoardShape[]>([]);
+  const [localRedoStack, setLocalRedoStack] = useState<{ pageIndex: number; shape: BoardShape }[]>([]);
   const [laserPoint, setLaserPoint] = useState<{ x: number; y: number } | null>(null);
   const [draftShape, setDraftShape] = useState<BoardShape | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [textEditor, setTextEditor] = useState<TextEditorState | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [uploadingBackdrop, setUploadingBackdrop] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
+  const [spacePanHeld, setSpacePanHeld] = useState(false);
 
   const dragStartRef = useRef<{ x: number; y: number; orig?: BoardShape } | null>(null);
+  const panDragRef = useRef<{ startX: number; startY: number; scrollLeft: number; scrollTop: number } | null>(null);
   const erasingPointerRef = useRef(false);
   const erasedIdsRef = useRef<Set<string>>(new Set());
   const lastDraftEmitRef = useRef(0);
@@ -162,9 +186,18 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     if (typeof pageCountOverride === 'number' && Number.isFinite(pageCountOverride)) {
       const safeCount = Math.max(1, Math.min(500, Math.trunc(pageCountOverride)));
       setPageCount(safeCount);
-      setPageIndex((current) => Math.min(current, safeCount - 1));
+      setInternalPageIndex((current) => Math.min(current, safeCount - 1));
     }
   }, [pageCountOverride]);
+
+  useEffect(() => {
+    setSelectedId(null);
+    setTextEditor(null);
+    setConfirmClear(false);
+    setDraftShape(null);
+    dragStartRef.current = null;
+    setLaserPoint(null);
+  }, [controlledPageIndex]);
 
   useEffect(() => {
     const host = surfaceContainerRef.current;
@@ -196,15 +229,16 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     }
   }, []);
 
-  // Follow presenter page changes when enabled
+  // Follow presenter page changes when enabled (only in uncontrolled mode)
   useEffect(() => {
+    if (typeof controlledPageIndex === 'number') return;
     if (typeof syncedPageIndex === 'number' && followHostPage) {
       const nextPage = Math.max(0, Math.min(pageCount - 1, Math.trunc(syncedPageIndex)));
-      setPageIndex(nextPage);
+      setInternalPageIndex(nextPage);
       onPageIndexChange?.(nextPage);
       if (pageCountOverride == null && nextPage + 1 > pageCount) setPageCount(Math.min(10, nextPage + 1));
     }
-  }, [syncedPageIndex, followHostPage, pageCount, pageCountOverride, onPageIndexChange]);
+  }, [controlledPageIndex, syncedPageIndex, followHostPage, pageCount, pageCountOverride, onPageIndexChange]);
 
   // Expand the ordinary whiteboard only. PDF page counts come from PDF.js.
   useEffect(() => {
@@ -627,7 +661,33 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     setTextEditor(null);
   };
 
+  const shouldPanWithPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!explicitSurfaceSize || !canPan) return false;
+    if (e.button === 1 || spacePanHeld || panMode) return true;
+    if (!canDraw) return true;
+    return false;
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (shouldPanWithPointer(e)) {
+      const vp = surfaceContainerRef.current;
+      if (vp) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore
+        }
+        panDragRef.current = {
+          startX: e.clientX,
+          startY: e.clientY,
+          scrollLeft: vp.scrollLeft,
+          scrollTop: vp.scrollTop,
+        };
+        setIsPanning(true);
+      }
+      return;
+    }
+
     const pt = getCoords(e);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -635,6 +695,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       // Ignore if pointer capture is unavailable
     }
     if (tool === 'laser') {
+      if (!canDraw) return;
       setLaserPoint({ x: pt.x, y: pt.y });
       emitThrottledLaser(pt.x, pt.y, true);
       return;
@@ -706,8 +767,16 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (panDragRef.current) {
+      const vp = surfaceContainerRef.current;
+      if (vp) {
+        vp.scrollLeft = panDragRef.current.scrollLeft - (e.clientX - panDragRef.current.startX);
+        vp.scrollTop = panDragRef.current.scrollTop - (e.clientY - panDragRef.current.startY);
+      }
+      return;
+    }
     const pt = getCoords(e);
-    if (tool === 'laser' && e.buttons === 1) {
+    if (tool === 'laser' && canDraw && e.buttons === 1) {
       setLaserPoint({ x: pt.x, y: pt.y });
       emitThrottledLaser(pt.x, pt.y, true);
       return;
@@ -767,9 +836,16 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         // Ignore
       }
     }
+    if (panDragRef.current) {
+      panDragRef.current = null;
+      setIsPanning(false);
+      return;
+    }
     if (tool === 'laser') {
-      setLaserPoint(null);
-      emitThrottledLaser(0, 0, false);
+      if (canDraw) {
+        setLaserPoint(null);
+        emitThrottledLaser(0, 0, false);
+      }
       return;
     }
     if (tool === 'eraser') {
@@ -792,7 +868,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     }
     dragStartRef.current = null;
     if (!draftShape) return;
-    setLocalRedoStack([]);
+    setLocalRedoStack((prev) => prev.filter((item) => item.pageIndex !== pageIndex));
     onEmitDraft?.(pageIndex, draftShape.objectId, null);
     onEmitOp({
       pageIndex,
@@ -805,7 +881,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   };
 
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!canDraw) return;
+    if (!canDraw || (canPan && (panMode || spacePanHeld))) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -822,7 +898,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   const handleUndo = useCallback(() => {
     if (!canDraw || shapes.length === 0) return;
     const last = shapes[shapes.length - 1];
-    setLocalRedoStack((prev) => [...prev, last]);
+    setLocalRedoStack((prev) => [...prev, { pageIndex, shape: last }]);
     onEmitOp({
       pageIndex,
       objectId: last.objectId,
@@ -832,16 +908,29 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     });
   }, [canDraw, shapes, pageIndex, authorKey, onEmitOp]);
 
+  const pageRedoCount = useMemo(
+    () => localRedoStack.filter((entry) => entry.pageIndex === pageIndex).length,
+    [localRedoStack, pageIndex],
+  );
+
   const handleRedo = useCallback(() => {
-    if (!canDraw || localRedoStack.length === 0) return;
-    const item = localRedoStack[localRedoStack.length - 1];
-    setLocalRedoStack((prev) => prev.slice(0, -1));
+    if (!canDraw) return;
+    let targetIdx = -1;
+    for (let i = localRedoStack.length - 1; i >= 0; i -= 1) {
+      if (localRedoStack[i].pageIndex === pageIndex) {
+        targetIdx = i;
+        break;
+      }
+    }
+    if (targetIdx < 0) return;
+    const entry = localRedoStack[targetIdx];
+    setLocalRedoStack((prev) => prev.filter((_, idx) => idx !== targetIdx));
     onEmitOp({
       pageIndex,
-      objectId: item.objectId,
+      objectId: entry.shape.objectId,
       opType: 'add',
       authorKey,
-      payload: item as unknown as Record<string, unknown>,
+      payload: entry.shape as unknown as Record<string, unknown>,
     });
   }, [canDraw, localRedoStack, pageIndex, authorKey, onEmitOp]);
 
@@ -921,7 +1010,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
 
   const handleSelectPage = (p: number) => {
     const nextPage = Math.max(0, Math.min(pageCount - 1, Math.trunc(p)));
-    setPageIndex(nextPage);
+    if (typeof controlledPageIndex !== 'number') {
+      setInternalPageIndex(nextPage);
+    }
     setSelectedId(null);
     setTextEditor(null);
     setConfirmClear(false);
@@ -931,6 +1022,10 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (textEditor) return;
+    if (explicitSurfaceSize && canPan && e.code === 'Space') {
+      e.preventDefault();
+      if (!e.repeat) setSpacePanHeld(true);
+    }
     if (!canDraw) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
@@ -959,6 +1054,12 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     if (nextTool) setTool(nextTool);
   };
 
+  const handleKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.code === 'Space') {
+      setSpacePanHeld(false);
+    }
+  };
+
   const nextGrid = (): GridMode => {
     if (resolvedGrid === 'dots') return 'grid';
     if (resolvedGrid === 'grid') return 'lined';
@@ -966,11 +1067,15 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     return 'dots';
   };
 
+  const effectivePanCursor = Boolean(explicitSurfaceSize && canPan && (panMode || spacePanHeld || !canDraw));
+
   return (
     <div
       tabIndex={0}
       onKeyDown={handleKeyDown}
-      className="flex flex-col h-full gap-2.5 outline-none"
+      onKeyUp={handleKeyUp}
+      onBlur={() => setSpacePanHeld(false)}
+      className="flex flex-col h-full gap-2 outline-none"
     >
       {/* Toolbar */}
       <div className="vr-card p-2 sm:p-2.5 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
@@ -1114,7 +1219,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           </button>
           <button
             type="button"
-            disabled={!canDraw || localRedoStack.length === 0}
+            disabled={!canDraw || pageRedoCount === 0}
             onClick={handleRedo}
             title={isFa ? 'جلو' : 'Redo'}
             className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-[var(--vr-radius-sm)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] disabled:opacity-40 cursor-pointer"
@@ -1225,8 +1330,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             </button>
           )}
 
-          {/* PDF documents use compact navigation; ordinary whiteboards keep page chips. */}
-          {pageCountOverride != null ? (
+          {/* PDF documents use compact navigation unless handled by external PDF bar; ordinary whiteboards keep page chips. */}
+          {!hidePageControls && (pageCountOverride != null ? (
             <div className="flex items-center gap-1.5 border-s border-[var(--vr-border)] ps-2 shrink-0">
               <button type="button" disabled={!canNavigatePages || pageIndex <= 0} onClick={() => handleSelectPage(pageIndex - 1)} aria-label={isFa ? 'صفحه قبل' : 'Previous page'} className="h-8 w-8 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] disabled:opacity-40 cursor-pointer">‹</button>
               <span className="text-[11px] text-[var(--vr-muted)] whitespace-nowrap">{isFa ? 'صفحه' : 'Page'}</span>
@@ -1269,15 +1374,38 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                 </button>
               )}
             </div>
-          )}
+          ))}
         </div>
       </div>
 
       {/* Drawing Surface */}
-      <div ref={surfaceContainerRef} className="relative flex-1 min-h-[280px] rounded-[var(--vr-radius-lg)] overflow-hidden border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-sm)] bg-white flex items-center justify-center">
+      <div
+        ref={surfaceContainerRef}
+        dir={explicitSurfaceSize ? 'ltr' : undefined}
+        onScroll={onViewportScroll}
+        onWheel={onViewportWheel}
+        className={
+          explicitSurfaceSize
+            ? 'relative flex-1 min-h-[240px] rounded-[var(--vr-radius-lg)] overflow-auto border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-sm)] bg-[#E9E4DC] dark:bg-[#140C18]'
+            : 'relative flex-1 min-h-[280px] rounded-[var(--vr-radius-lg)] overflow-hidden border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-sm)] bg-white flex items-center justify-center'
+        }
+      >
         <div
-          className="relative overflow-hidden bg-white"
-          style={surfaceAspectRatio ? { width: `${surfaceSize.width}px`, height: `${surfaceSize.height}px`, maxWidth: '100%', maxHeight: '100%' } : { width: '100%', height: '100%' }}
+          className={
+            explicitSurfaceSize
+              ? 'min-w-full min-h-full w-fit h-fit flex items-center justify-center p-3'
+              : 'w-full h-full flex items-center justify-center'
+          }
+        >
+        <div
+          className="relative overflow-hidden bg-white shadow-[var(--vr-shadow-md)] shrink-0"
+          style={
+            explicitSurfaceSize
+              ? { width: `${explicitSurfaceSize.width}px`, height: `${explicitSurfaceSize.height}px` }
+              : surfaceAspectRatio
+                ? { width: `${surfaceSize.width}px`, height: `${surfaceSize.height}px`, maxWidth: '100%', maxHeight: '100%' }
+                : { width: '100%', height: '100%' }
+          }
         >
           {effectiveBackdrop && (
             <img
@@ -1299,7 +1427,13 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
             onDoubleClick={onDoubleClick}
-            className={`relative z-10 w-full h-full touch-none bg-transparent ${tool === 'select' ? 'cursor-default' : tool === 'text' ? 'cursor-text' : 'cursor-crosshair'}`}
+            className={`relative z-10 w-full h-full bg-transparent ${
+              effectivePanCursor
+                ? isPanning
+                  ? 'cursor-grabbing touch-none'
+                  : 'cursor-grab touch-none'
+                : `touch-none ${tool === 'select' ? 'cursor-default' : tool === 'text' ? 'cursor-text' : 'cursor-crosshair'}`
+            }`}
           />
 
           {/* Inline Persian/English RTL-aware Floating Text Editor */}
@@ -1386,11 +1520,12 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             </div>
           )}
 
-          {!canDraw && (
+          {!canDraw && !explicitSurfaceSize && (
             <div className="absolute bottom-3 start-3 z-20 px-3 py-1.5 rounded-[var(--vr-radius-md)] bg-[#160A1A]/90 text-[#F8F4E9] text-xs font-medium">
               {isFa ? 'فقط مشاهده — برای نوشتن از مدرس اجازه بگیرید' : 'View-only mode'}
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

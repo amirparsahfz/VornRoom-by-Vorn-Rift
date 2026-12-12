@@ -49,7 +49,9 @@ import { COPY, formatDuration, formatNumber } from '../shared/i18n.ts';
 import type {
   BreakoutRoomItem,
   ChatMsg,
+  DocumentViewMode,
   PollItem,
+  PresenterDocumentView,
   QaItem,
   RoomParticipant,
   SessionRecord,
@@ -57,6 +59,7 @@ import type {
   WhiteboardLaserState,
   WhiteboardOp,
 } from '../shared/types.ts';
+import type { LocalPdfViewState } from './PdfPresentation.tsx';
 import type { BoardShape } from './WhiteboardCanvas.tsx';
 import { VornLogoIcon } from './VornLogoIcon.tsx';
 import { PerformanceModeSelect } from './PerformanceModeSelect.tsx';
@@ -174,6 +177,33 @@ const StageLoadingFallback: React.FC<{ label: string }> = ({ label }) => (
   </div>
 );
 
+const DEFAULT_PRESENTER_VIEW: PresenterDocumentView = {
+  assetId: null,
+  pageIndex: 0,
+  zoom: 1,
+  fitMode: 'fit-page',
+  viewportX: 0,
+  viewportY: 0,
+};
+
+function resolvePresenterViewFromSession(s?: SessionRecord | null): PresenterDocumentView {
+  if (!s?.activeDocumentAssetId) return { ...DEFAULT_PRESENTER_VIEW };
+  const v = s.activeDocumentView;
+  const matchesAsset = v && v.assetId === s.activeDocumentAssetId;
+  return {
+    assetId: s.activeDocumentAssetId,
+    pageIndex: Math.max(0, Math.min(499, Math.trunc(matchesAsset ? v.pageIndex : (s.activeDocumentPage ?? 0)))),
+    zoom: matchesAsset && Number.isFinite(v.zoom) ? Math.max(0.25, Math.min(4, v.zoom)) : 1,
+    fitMode:
+      matchesAsset && (v.fitMode === 'fit-page' || v.fitMode === 'fit-width' || v.fitMode === 'custom')
+        ? v.fitMode
+        : 'fit-page',
+    viewportX: matchesAsset && Number.isFinite(v.viewportX) ? Math.max(0, Math.min(1, v.viewportX)) : 0,
+    viewportY: matchesAsset && Number.isFinite(v.viewportY) ? Math.max(0, Math.min(1, v.viewportY)) : 0,
+    updatedAt: matchesAsset ? v.updatedAt : undefined,
+  };
+}
+
 export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => {
   const { locale, setLocale, theme, setTheme, firebaseUser, isGuest, profile, navigate } = useApp();
   const isFa = locale === 'fa';
@@ -249,7 +279,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const [endingSession, setEndingSession] = useState(false);
   const [kickedMessage, setKickedMessage] = useState('');
 
-  // Active stage shared file
+  // Active stage shared file & Independent / Follow Presenter state
   const [activeFilePreview, setActiveFilePreview] = useState<{ asset: RoomAsset; url: string } | null>(null);
   const [presentationUrl, setPresentationUrl] = useState<string | null>(null);
   const [presentationUrlError, setPresentationUrlError] = useState('');
@@ -257,6 +287,19 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const [uploadProgress, setUploadProgress] = useState({ completed: 0, total: 0 });
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [fitWidth, setFitWidth] = useState(true);
+  const [presenterView, setPresenterView] = useState<PresenterDocumentView>(DEFAULT_PRESENTER_VIEW);
+  const [pdfViewMode, setPdfViewMode] = useState<DocumentViewMode>('follow');
+  const [localPdfView, setLocalPdfView] = useState<LocalPdfViewState>({
+    pageIndex: 0,
+    zoom: 1,
+    fitMode: 'fit-page',
+    viewportX: 0,
+    viewportY: 0,
+  });
+  const lastActiveDocAssetIdRef = useRef<string | null>(null);
+  const presenterViewEmitTimerRef = useRef<number | null>(null);
+  const pendingPresenterViewRef = useRef<PresenterDocumentView | null>(null);
+  const lastPresenterEmitAtRef = useRef(0);
 
   // Panel local form states
   const [chatInput, setChatInput] = useState('');
@@ -454,6 +497,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   useEffect(() => {
     return () => {
       if (roomNoticeTimerRef.current) window.clearTimeout(roomNoticeTimerRef.current);
+      if (presenterViewEmitTimerRef.current) window.clearTimeout(presenterViewEmitTimerRef.current);
       localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
       screenStreamRef.current?.getTracks().forEach((tr) => tr.stop());
       recordingFallbackStreamRef.current?.getTracks().forEach((tr) => tr.stop());
@@ -614,6 +658,41 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     [roomToken],
   );
 
+  const syncAuthoritativePresentation = useCallback(
+    (nextSession: SessionRecord | null, switchTabIfDocumentChanged = false) => {
+      const nextView = resolvePresenterViewFromSession(nextSession);
+      const nextAssetId = nextView.assetId ?? null;
+      const prevAssetId = lastActiveDocAssetIdRef.current;
+
+      setPresenterView(nextView);
+
+      if (nextAssetId !== prevAssetId) {
+        lastActiveDocAssetIdRef.current = nextAssetId;
+        // Switching to a different PDF or ending a presentation returns to Follow Presenter cleanly.
+        setPdfViewMode('follow');
+        setLocalPdfView({
+          pageIndex: nextView.pageIndex,
+          zoom: nextView.zoom,
+          fitMode: nextView.fitMode,
+          viewportX: nextView.viewportX,
+          viewportY: nextView.viewportY,
+        });
+        if (switchTabIfDocumentChanged) {
+          if (nextAssetId) {
+            setActiveFilePreview(null);
+            setStageTab('file');
+          } else {
+            setStageTab((cur) => (cur === 'file' ? 'video' : cur));
+          }
+        } else if (nextAssetId && prevAssetId === null) {
+          // Joining mid-presentation automatically brings participant to the live document.
+          setStageTab('file');
+        }
+      }
+    },
+    [],
+  );
+
   const loadRoomState = useCallback(async () => {
     if (!roomToken) return;
     try {
@@ -633,6 +712,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       }
       setWaitingInLobby(false);
       setSession(data.session);
+      syncAuthoritativePresentation(data.session, false);
       setOrgMeta(data.organization);
       setMe(data.me);
       setParticipants(data.participants || []);
@@ -647,7 +727,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     } catch (err) {
       console.error('loadRoomState error:', err);
     }
-  }, [roomToken, roomFetch, sessionId, isFa]);
+  }, [roomToken, roomFetch, sessionId, isFa, syncAuthoritativePresentation]);
 
   const activePresentationAsset = useMemo(
     () => assets.find((asset) => asset.id === session?.activeDocumentAssetId && asset.mimeType === 'application/pdf') ?? null,
@@ -933,12 +1013,38 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               setChatMsgs((prev) => prev.map((m) => (m.id === id ? { ...m, deleted: true, body: '' } : m)));
               break;
             }
+            case 'presentation:state': {
+              const assetId = typeof msg.payload['assetId'] === 'string' ? msg.payload['assetId'] : null;
+              const pageIndex = Math.max(0, Math.min(499, Number(msg.payload['pageIndex'] ?? 0) || 0));
+              const view = (msg.payload['view'] as PresenterDocumentView | null | undefined) ?? null;
+              setSession((prev) => {
+                if (!prev) return prev;
+                const updated: SessionRecord = {
+                  ...prev,
+                  activeDocumentAssetId: assetId,
+                  activeDocumentPage: pageIndex,
+                  activeDocumentView: view,
+                };
+                syncAuthoritativePresentation(updated, false);
+                return updated;
+              });
+              break;
+            }
             case 'presentation:changed': {
               const assetId = typeof msg.payload['assetId'] === 'string' ? msg.payload['assetId'] : null;
               const pageIndex = Math.max(0, Math.min(499, Number(msg.payload['pageIndex'] ?? 0) || 0));
-              setSession((prev) =>
-                prev ? { ...prev, activeDocumentAssetId: assetId, activeDocumentPage: pageIndex } : prev,
-              );
+              const view = (msg.payload['view'] as PresenterDocumentView | null | undefined) ?? null;
+              setSession((prev) => {
+                if (!prev) return prev;
+                const updated: SessionRecord = {
+                  ...prev,
+                  activeDocumentAssetId: assetId,
+                  activeDocumentPage: pageIndex,
+                  activeDocumentView: view,
+                };
+                syncAuthoritativePresentation(updated, true);
+                return updated;
+              });
               setActiveFilePreview(null);
               if (assetId) setStageTab('file');
               else setStageTab('video');
@@ -947,9 +1053,32 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             case 'presentation:page': {
               const assetId = String(msg.payload['assetId'] || '');
               const pageIndex = Math.max(0, Math.min(499, Number(msg.payload['pageIndex'] ?? 0) || 0));
-              setSession((prev) =>
-                prev?.activeDocumentAssetId === assetId ? { ...prev, activeDocumentPage: pageIndex } : prev,
-              );
+              const view = (msg.payload['view'] as PresenterDocumentView | null | undefined) ?? null;
+              setSession((prev) => {
+                if (!prev || prev.activeDocumentAssetId !== assetId) return prev;
+                const updated: SessionRecord = {
+                  ...prev,
+                  activeDocumentPage: pageIndex,
+                  activeDocumentView: view ?? prev.activeDocumentView,
+                };
+                setPresenterView(resolvePresenterViewFromSession(updated));
+                return updated;
+              });
+              break;
+            }
+            case 'presentation:view': {
+              const view = msg.payload as unknown as PresenterDocumentView;
+              if (!view?.assetId) break;
+              setSession((prev) => {
+                if (!prev || prev.activeDocumentAssetId !== view.assetId) return prev;
+                const updated: SessionRecord = {
+                  ...prev,
+                  activeDocumentPage: view.pageIndex,
+                  activeDocumentView: view,
+                };
+                setPresenterView(resolvePresenterViewFromSession(updated));
+                return updated;
+              });
               break;
             }
             case 'wb:op': {
@@ -1108,7 +1237,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       }
       wsRef.current?.close();
     };
-  }, [roomToken, loadRoomState, handleSignal, dropPeer, isFa]);
+  }, [roomToken, loadRoomState, handleSignal, dropPeer, isFa, syncAuthoritativePresentation]);
 
   // Initiate WebRTC peer connections
   useEffect(() => {
@@ -1346,6 +1475,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
 
       setRoomToken(data.roomToken);
       setSession(data.session);
+      syncAuthoritativePresentation(data.session, false);
       setOrgMeta(data.organization);
       setMe(data.participant);
       setWaitingInLobby(data.participant.status === 'waiting');
@@ -1512,6 +1642,106 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   };
 
   const isHostOrMod = me?.role === 'host' || me?.role === 'moderator';
+  const isPresenter = Boolean(me?.role === 'host' || (me?.role === 'moderator' && pdfViewMode === 'follow'));
+
+  const handleChangePdfViewMode = useCallback(
+    (mode: DocumentViewMode) => {
+      if (me?.role === 'host') return;
+      if (mode === 'independent') {
+        if (pdfViewMode !== 'independent') {
+          setLocalPdfView({
+            pageIndex: presenterView.pageIndex,
+            zoom: presenterView.zoom,
+            fitMode: presenterView.fitMode,
+            viewportX: presenterView.viewportX,
+            viewportY: presenterView.viewportY,
+          });
+        }
+        setPdfViewMode('independent');
+      } else {
+        setPdfViewMode('follow');
+      }
+    },
+    [me?.role, pdfViewMode, presenterView],
+  );
+
+  const handleReturnToPresenter = useCallback(() => {
+    setPdfViewMode('follow');
+  }, []);
+
+  const handleUpdatePresenterView = useCallback(
+    (next: LocalPdfViewState, immediate = true) => {
+      const assetId = activePresentationAsset?.id;
+      if (!isPresenter || !assetId || session?.activeDocumentAssetId !== assetId) return;
+      const fullNext: PresenterDocumentView = {
+        assetId,
+        pageIndex: next.pageIndex,
+        zoom: next.zoom,
+        fitMode: next.fitMode,
+        viewportX: next.viewportX,
+        viewportY: next.viewportY,
+        updatedAt: new Date().toISOString(),
+      };
+      const pageChanged = fullNext.pageIndex !== presenterView.pageIndex;
+      setPresenterView(fullNext);
+      setSession((prev) =>
+        prev && prev.activeDocumentAssetId === assetId
+          ? { ...prev, activeDocumentPage: fullNext.pageIndex, activeDocumentView: fullNext }
+          : prev,
+      );
+
+      const dispatchView = (payload: PresenterDocumentView, forcePageEvent: boolean) => {
+        lastPresenterEmitAtRef.current = performance.now();
+        if (forcePageEvent) {
+          emitWs('presentation:page', {
+            assetId,
+            pageIndex: payload.pageIndex,
+            zoom: payload.zoom,
+            fitMode: payload.fitMode,
+            viewportX: payload.viewportX,
+            viewportY: payload.viewportY,
+          });
+        } else {
+          emitWs('presentation:view', {
+            assetId,
+            pageIndex: payload.pageIndex,
+            zoom: payload.zoom,
+            fitMode: payload.fitMode,
+            viewportX: payload.viewportX,
+            viewportY: payload.viewportY,
+          });
+        }
+      };
+
+      if (immediate || pageChanged) {
+        if (presenterViewEmitTimerRef.current) {
+          window.clearTimeout(presenterViewEmitTimerRef.current);
+          presenterViewEmitTimerRef.current = null;
+        }
+        pendingPresenterViewRef.current = null;
+        dispatchView(fullNext, pageChanged);
+        return;
+      }
+
+      // Throttle + trailing debounce continuous scroll/zoom pans (~90ms)
+      pendingPresenterViewRef.current = fullNext;
+      const elapsed = performance.now() - lastPresenterEmitAtRef.current;
+      if (elapsed >= 90 && presenterViewEmitTimerRef.current === null) {
+        pendingPresenterViewRef.current = null;
+        dispatchView(fullNext, false);
+        return;
+      }
+      if (presenterViewEmitTimerRef.current === null) {
+        presenterViewEmitTimerRef.current = window.setTimeout(() => {
+          presenterViewEmitTimerRef.current = null;
+          const queued = pendingPresenterViewRef.current;
+          pendingPresenterViewRef.current = null;
+          if (queued) dispatchView(queued, false);
+        }, 90);
+      }
+    },
+    [isPresenter, activePresentationAsset?.id, session?.activeDocumentAssetId, presenterView.pageIndex],
+  );
 
   const handleModerate = async (action: string, participantId?: string, extra?: Record<string, unknown>) => {
     const resp = await roomFetch(`/api/rooms/${sessionId}/moderate`, {
@@ -2592,11 +2822,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                         <LazyPdfPresentation
                           asset={activePresentationAsset}
                           url={presentationUrl}
-                          pageIndex={session?.activeDocumentPage ?? 0}
                           locale={locale}
                           canDraw={canDrawWhiteboard}
-                          canNavigatePages={isHostOrMod}
+                          isPresenter={isPresenter}
+                          canSwitchViewMode={me?.role !== 'host'}
                           authorKey={me?.participantKey || ''}
+                          presenterView={presenterView}
+                          viewMode={pdfViewMode}
+                          localView={localPdfView}
+                          onChangeViewMode={handleChangePdfViewMode}
+                          onReturnToPresenter={handleReturnToPresenter}
+                          onUpdatePresenterView={handleUpdatePresenterView}
+                          onUpdateLocalView={setLocalPdfView}
                           ops={wbOps}
                           remoteDrafts={remoteDrafts}
                           remoteLasers={remoteLasers}
@@ -2626,11 +2863,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                               documentAssetId: activePresentationAsset.id,
                             })
                           }
-                          onPageChange={(pageIndex) => {
-                            if (!isHostOrMod || session?.activeDocumentAssetId !== activePresentationAsset.id) return;
-                            setSession((prev) => (prev ? { ...prev, activeDocumentPage: pageIndex } : prev));
-                            emitWs('presentation:page', { assetId: activePresentationAsset.id, pageIndex });
-                          }}
                         />
                       </Suspense>
                     ) : (

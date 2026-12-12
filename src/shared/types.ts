@@ -182,11 +182,25 @@ export interface SessionRecord {
   aiConsentEnabled: boolean;
   activeDocumentAssetId?: string | null;
   activeDocumentPage?: number;
+  activeDocumentView?: PresenterDocumentView | null;
   startedAt: string;
   endedAt: string | null;
   scheduledFor?: string | null;
   participantCount?: number;
   registrationCount?: number;
+}
+
+export type PdfFitMode = 'fit-page' | 'fit-width' | 'custom';
+export type DocumentViewMode = 'follow' | 'independent';
+
+export interface PresenterDocumentView {
+  assetId: string | null;
+  pageIndex: number;
+  zoom: number;
+  fitMode: PdfFitMode;
+  viewportX: number;
+  viewportY: number;
+  updatedAt?: string;
 }
 
 export interface WebinarTicketTier {

@@ -181,6 +181,15 @@ export const sessions = pgTable('sessions', {
   status: text('status').default('active').notNull(),
   activeDocumentAssetId: text('active_document_asset_id'),
   activeDocumentPage: integer('active_document_page').default(0).notNull(),
+  activeDocumentView: jsonb('active_document_view').$type<{
+    assetId: string | null;
+    pageIndex: number;
+    zoom: number;
+    fitMode: 'fit-page' | 'fit-width' | 'custom';
+    viewportX: number;
+    viewportY: number;
+    updatedAt?: string;
+  } | null>().default(null),
   aiConsentEnabled: boolean('ai_consent_enabled').default(false).notNull(),
   aiConsentAt: timestamp('ai_consent_at'),
   startedAt: timestamp('started_at').defaultNow().notNull(),

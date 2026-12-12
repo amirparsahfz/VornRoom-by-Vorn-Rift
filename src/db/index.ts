@@ -687,13 +687,18 @@ function createInMemoryDatabase() {
     return builder;
   };
 
-  return {
+  const inMemDb = {
     select: (projection?: Record<string, unknown>) => makeSelectBuilder(projection),
     insert: (table: Table) => makeInsertBuilder(table),
     update: (table: Table) => makeUpdateBuilder(table),
     delete: (table: Table) => makeDeleteBuilder(table),
+    execute: async () => ({ rows: [] }),
+    transaction: async <T>(fn: (tx: NodePgDatabase<typeof schema>) => Promise<T>): Promise<T> =>
+      fn(inMemDb as unknown as NodePgDatabase<typeof schema>),
     query: new Proxy({}, { get: () => ({ findMany: async () => [], findFirst: async () => null }) }),
-  } as unknown as NodePgDatabase<typeof schema>;
+  };
+
+  return inMemDb as unknown as NodePgDatabase<typeof schema>;
 }
 
 const databaseUrl = process.env['DATABASE_URL']?.trim();
@@ -739,6 +744,7 @@ export async function assertDatabaseReady(): Promise<void> {
 
   try {
     await dbPool.query('SELECT 1');
+    await dbPool.query('ALTER TABLE sessions ADD COLUMN IF NOT EXISTS active_document_view jsonb');
   } catch (error) {
     console.error('[VornRoom] PostgreSQL connection check failed:', error);
     throw new Error('PostgreSQL is unavailable. Check DATABASE_URL, credentials, networking, and DATABASE_SSL.');

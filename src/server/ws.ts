@@ -12,6 +12,7 @@ import {
   whiteboardOperations,
 } from '../db/schema.ts';
 import { verifyRoomToken, type RoomTokenPayload } from './security.ts';
+import type { PdfFitMode, PresenterDocumentView } from '../shared/types.ts';
 
 interface LiveClient {
   ws: WebSocket;
@@ -23,6 +24,84 @@ interface LiveClient {
 }
 
 const roomClients = new Map<string, Map<string, LiveClient>>();
+const roomPresentationViews = new Map<string, PresenterDocumentView | null>();
+const roomViewPersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clampFinite(value: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+function sanitizeFitMode(value: unknown, fallback: PdfFitMode = 'fit-page'): PdfFitMode {
+  if (value === 'fit-page' || value === 'fit-width' || value === 'custom') return value;
+  return fallback;
+}
+
+export function normalizePresenterView(
+  raw: Partial<PresenterDocumentView> | null | undefined,
+  fallbackAssetId: string | null = null,
+  fallbackPage = 0,
+): PresenterDocumentView | null {
+  const assetId = raw?.assetId !== undefined ? raw.assetId : fallbackAssetId;
+  if (!assetId) return null;
+  return {
+    assetId: String(assetId).slice(0, 80),
+    pageIndex: Math.max(0, Math.min(499, Math.trunc(clampFinite(raw?.pageIndex, 0, 499, fallbackPage)))),
+    zoom: Math.round(clampFinite(raw?.zoom, 0.25, 4, 1) * 1000) / 1000,
+    fitMode: sanitizeFitMode(raw?.fitMode, 'fit-page'),
+    viewportX: Math.round(clampFinite(raw?.viewportX, 0, 1, 0) * 10000) / 10000,
+    viewportY: Math.round(clampFinite(raw?.viewportY, 0, 1, 0) * 10000) / 10000,
+    updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+  };
+}
+
+export function getRoomPresentationView(
+  sessionId: string,
+  dbFallback?: {
+    activeDocumentAssetId?: string | null;
+    activeDocumentPage?: number;
+    activeDocumentView?: PresenterDocumentView | null;
+  },
+): PresenterDocumentView | null {
+  if (roomPresentationViews.has(sessionId)) {
+    return roomPresentationViews.get(sessionId) ?? null;
+  }
+  if (!dbFallback?.activeDocumentAssetId) return null;
+  return normalizePresenterView(
+    dbFallback.activeDocumentView ?? undefined,
+    dbFallback.activeDocumentAssetId,
+    dbFallback.activeDocumentPage ?? 0,
+  );
+}
+
+function clearPendingViewPersist(sessionId: string) {
+  const existing = roomViewPersistTimers.get(sessionId);
+  if (existing) {
+    clearTimeout(existing);
+    roomViewPersistTimers.delete(sessionId);
+  }
+}
+
+function scheduleViewPersist(sessionId: string, view: PresenterDocumentView) {
+  clearPendingViewPersist(sessionId);
+  const timer = setTimeout(async () => {
+    roomViewPersistTimers.delete(sessionId);
+    try {
+      await db
+        .update(sessions)
+        .set({
+          activeDocumentPage: view.pageIndex,
+          activeDocumentView: view,
+        })
+        .where(and(eq(sessions.id, sessionId), eq(sessions.activeDocumentAssetId, view.assetId ?? '')));
+    } catch (err) {
+      console.error('Failed to persist presentation view:', err);
+    }
+  }, 250);
+  timer.unref?.();
+  roomViewPersistTimers.set(sessionId, timer);
+}
 
 export function broadcastToRoom(sessionId: string, event: string, payload: unknown, excludeKey?: string) {
   const peers = roomClients.get(sessionId);
@@ -64,6 +143,8 @@ export function closeAllRoomSockets(sessionId: string) {
     }
   }
   roomClients.delete(sessionId);
+  clearPendingViewPersist(sessionId);
+  roomPresentationViews.delete(sessionId);
 }
 
 export function getOnlineMediaStates(sessionId: string) {
@@ -156,6 +237,16 @@ export function attachWebSocketGateway(server: HttpServer) {
   wss.on('connection', async (ws, req) => {
     alive.set(ws, true);
     ws.on('pong', () => alive.set(ws, true));
+    const earlyMessages: string[] = [];
+    let messageHandler: ((rawText: string) => Promise<void>) | null = null;
+    ws.on('message', (raw) => {
+      const rawText = raw.toString();
+      if (messageHandler) {
+        void messageHandler(rawText);
+      } else if (earlyMessages.length < 25) {
+        earlyMessages.push(rawText);
+      }
+    });
     try {
       const url = new URL(req.url || '/ws', 'http://localhost');
       const rawToken = url.searchParams.get('token') || '';
@@ -247,9 +338,19 @@ export function attachWebSocketGateway(server: HttpServer) {
         mediaStates: getOnlineMediaStates(tokenPayload.sessionId),
       });
 
-      ws.on('message', async (raw) => {
+      const currentPresentationView = getRoomPresentationView(tokenPayload.sessionId, sessionRow);
+      if (currentPresentationView) {
+        roomPresentationViews.set(tokenPayload.sessionId, currentPresentationView);
+      }
+      sendToParticipant(tokenPayload.sessionId, tokenPayload.participantKey, 'presentation:state', {
+        assetId: currentPresentationView?.assetId ?? null,
+        pageIndex: currentPresentationView?.pageIndex ?? 0,
+        view: currentPresentationView,
+      });
+
+      messageHandler = async (rawText: string) => {
         try {
-          const msg = JSON.parse(raw.toString()) as { event: string; payload?: Record<string, unknown> };
+          const msg = JSON.parse(rawText) as { event: string; payload?: Record<string, unknown> };
           const payload = msg.payload ?? {};
 
           if (msg.event === 'media:state') {
@@ -519,15 +620,46 @@ export function attachWebSocketGateway(server: HttpServer) {
               .where(and(eq(uploadedAssets.id, assetId), eq(uploadedAssets.sessionId, tokenPayload.sessionId)))
               .limit(1);
             if (!asset || asset.visibility !== 'room_shared' || asset.mimeType !== 'application/pdf') return;
-            await db.update(sessions).set({ activeDocumentAssetId: asset.id, activeDocumentPage: 0 }).where(eq(sessions.id, tokenPayload.sessionId));
-            broadcastToRoom(tokenPayload.sessionId, 'presentation:changed', { assetId: asset.id, pageIndex: 0 });
+            const initialView = normalizePresenterView(
+              {
+                assetId: asset.id,
+                pageIndex: 0,
+                zoom: 1,
+                fitMode: 'fit-page',
+                viewportX: 0,
+                viewportY: 0,
+                updatedAt: new Date().toISOString(),
+              },
+              asset.id,
+              0,
+            )!;
+            clearPendingViewPersist(tokenPayload.sessionId);
+            roomPresentationViews.set(tokenPayload.sessionId, initialView);
+            await db
+              .update(sessions)
+              .set({ activeDocumentAssetId: asset.id, activeDocumentPage: 0, activeDocumentView: initialView })
+              .where(eq(sessions.id, tokenPayload.sessionId));
+            broadcastToRoom(tokenPayload.sessionId, 'presentation:changed', {
+              assetId: asset.id,
+              pageIndex: 0,
+              view: initialView,
+            });
             return;
           }
 
           if (msg.event === 'presentation:close') {
             if (tokenPayload.role !== 'host' && tokenPayload.role !== 'moderator') return;
-            await db.update(sessions).set({ activeDocumentAssetId: null, activeDocumentPage: 0 }).where(eq(sessions.id, tokenPayload.sessionId));
-            broadcastToRoom(tokenPayload.sessionId, 'presentation:changed', { assetId: null, pageIndex: 0 });
+            clearPendingViewPersist(tokenPayload.sessionId);
+            roomPresentationViews.set(tokenPayload.sessionId, null);
+            await db
+              .update(sessions)
+              .set({ activeDocumentAssetId: null, activeDocumentPage: 0, activeDocumentView: null })
+              .where(eq(sessions.id, tokenPayload.sessionId));
+            broadcastToRoom(tokenPayload.sessionId, 'presentation:changed', {
+              assetId: null,
+              pageIndex: 0,
+              view: null,
+            });
             return;
           }
 
@@ -535,12 +667,99 @@ export function attachWebSocketGateway(server: HttpServer) {
             if (tokenPayload.role !== 'host' && tokenPayload.role !== 'moderator') return;
             const assetId = String(payload['assetId'] || '').slice(0, 80);
             const pageIndex = Math.max(0, Math.min(499, Math.trunc(Number(payload['pageIndex'] ?? 0)) || 0));
+            const [curSession] = await db
+              .select({
+                activeDocumentAssetId: sessions.activeDocumentAssetId,
+                activeDocumentPage: sessions.activeDocumentPage,
+                activeDocumentView: sessions.activeDocumentView,
+              })
+              .from(sessions)
+              .where(eq(sessions.id, tokenPayload.sessionId))
+              .limit(1);
+            if (!curSession || curSession.activeDocumentAssetId !== assetId) return;
+            const prevView = getRoomPresentationView(tokenPayload.sessionId, curSession);
+            const nextView = normalizePresenterView(
+              {
+                assetId,
+                pageIndex,
+                zoom: payload['zoom'] !== undefined ? Number(payload['zoom']) : prevView?.zoom ?? 1,
+                fitMode: payload['fitMode'] !== undefined ? (payload['fitMode'] as PdfFitMode) : prevView?.fitMode ?? 'fit-page',
+                viewportX: payload['viewportX'] !== undefined ? Number(payload['viewportX']) : 0,
+                viewportY: payload['viewportY'] !== undefined ? Number(payload['viewportY']) : 0,
+                updatedAt: new Date().toISOString(),
+              },
+              assetId,
+              pageIndex,
+            )!;
+            clearPendingViewPersist(tokenPayload.sessionId);
+            roomPresentationViews.set(tokenPayload.sessionId, nextView);
             const updated = await db
               .update(sessions)
-              .set({ activeDocumentPage: pageIndex })
+              .set({ activeDocumentPage: pageIndex, activeDocumentView: nextView })
               .where(and(eq(sessions.id, tokenPayload.sessionId), eq(sessions.activeDocumentAssetId, assetId)))
               .returning({ id: sessions.id });
-            if (updated.length) broadcastToRoom(tokenPayload.sessionId, 'presentation:page', { assetId, pageIndex });
+            if (updated.length) {
+              broadcastToRoom(tokenPayload.sessionId, 'presentation:page', {
+                assetId,
+                pageIndex,
+                view: nextView,
+              });
+            }
+            return;
+          }
+
+          if (msg.event === 'presentation:view') {
+            if (tokenPayload.role !== 'host' && tokenPayload.role !== 'moderator') return;
+            const assetId = String(payload['assetId'] || '').slice(0, 80);
+            if (!assetId) return;
+            let activeView = roomPresentationViews.get(tokenPayload.sessionId) ?? null;
+            if (!activeView || activeView.assetId !== assetId) {
+              const [curSession] = await db
+                .select({
+                  activeDocumentAssetId: sessions.activeDocumentAssetId,
+                  activeDocumentPage: sessions.activeDocumentPage,
+                  activeDocumentView: sessions.activeDocumentView,
+                })
+                .from(sessions)
+                .where(eq(sessions.id, tokenPayload.sessionId))
+                .limit(1);
+              if (!curSession || curSession.activeDocumentAssetId !== assetId) return;
+              activeView = getRoomPresentationView(tokenPayload.sessionId, curSession);
+            }
+            if (!activeView || activeView.assetId !== assetId) return;
+
+            const nextView = normalizePresenterView(
+              {
+                assetId,
+                pageIndex: payload['pageIndex'] !== undefined ? Number(payload['pageIndex']) : activeView.pageIndex,
+                zoom: payload['zoom'] !== undefined ? Number(payload['zoom']) : activeView.zoom,
+                fitMode: payload['fitMode'] !== undefined ? (payload['fitMode'] as PdfFitMode) : activeView.fitMode,
+                viewportX: payload['viewportX'] !== undefined ? Number(payload['viewportX']) : activeView.viewportX,
+                viewportY: payload['viewportY'] !== undefined ? Number(payload['viewportY']) : activeView.viewportY,
+                updatedAt: new Date().toISOString(),
+              },
+              assetId,
+              activeView.pageIndex,
+            )!;
+            roomPresentationViews.set(tokenPayload.sessionId, nextView);
+
+            // Persist page/fit transitions immediately; debounce rapid scroll/zoom pans to protect Postgres.
+            if (nextView.pageIndex !== activeView.pageIndex || nextView.fitMode !== activeView.fitMode) {
+              clearPendingViewPersist(tokenPayload.sessionId);
+              await db
+                .update(sessions)
+                .set({ activeDocumentPage: nextView.pageIndex, activeDocumentView: nextView })
+                .where(and(eq(sessions.id, tokenPayload.sessionId), eq(sessions.activeDocumentAssetId, assetId)));
+            } else {
+              scheduleViewPersist(tokenPayload.sessionId, nextView);
+            }
+
+            broadcastToRoom(
+              tokenPayload.sessionId,
+              'presentation:view',
+              nextView,
+              tokenPayload.participantKey,
+            );
             return;
           }
 
@@ -556,7 +775,11 @@ export function attachWebSocketGateway(server: HttpServer) {
         } catch (err) {
           console.error('WS message processing error:', err);
         }
-      });
+      };
+
+      for (const queued of earlyMessages.splice(0)) {
+        await messageHandler(queued);
+      }
 
       ws.on('close', async () => {
         const activePeers = roomClients.get(tokenPayload.sessionId);

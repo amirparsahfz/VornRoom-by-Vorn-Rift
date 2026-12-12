@@ -81,6 +81,7 @@ import {
   closeAllRoomSockets,
   disconnectParticipant,
   getOnlineMediaStates,
+  getRoomPresentationView,
   sendToParticipant,
 } from './ws.ts';
 
@@ -1937,7 +1938,10 @@ export function registerRoutes(app: Express) {
       res.json({
         roomToken,
         participant: participantWithKey,
-        session: sessionRow,
+        session: {
+          ...sessionRow,
+          activeDocumentView: getRoomPresentationView(sessionRow.id, sessionRow),
+        },
         organization: {
           id: orgRow.id,
           name: orgRow.name,
@@ -2095,7 +2099,10 @@ export function registerRoutes(app: Express) {
 
       res.json({
         waiting: false,
-        session: sessionRow,
+        session: {
+          ...sessionRow,
+          activeDocumentView: getRoomPresentationView(sessionRow.id, sessionRow),
+        },
         organization: orgRow,
         me,
         participants: mappedParticipants,
