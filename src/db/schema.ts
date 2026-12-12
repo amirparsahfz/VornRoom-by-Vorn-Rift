@@ -2,6 +2,7 @@ import { relations } from 'drizzle-orm';
 import {
   boolean,
   integer,
+  index,
   jsonb,
   pgTable,
   serial,
@@ -178,6 +179,8 @@ export const sessions = pgTable('sessions', {
     })
     .notNull(),
   status: text('status').default('active').notNull(),
+  activeDocumentAssetId: text('active_document_asset_id'),
+  activeDocumentPage: integer('active_document_page').default(0).notNull(),
   aiConsentEnabled: boolean('ai_consent_enabled').default(false).notNull(),
   aiConsentAt: timestamp('ai_consent_at'),
   startedAt: timestamp('started_at').defaultNow().notNull(),
@@ -352,6 +355,7 @@ export const whiteboardOperations = pgTable('whiteboard_operations', {
   sessionId: uuid('session_id')
     .references(() => sessions.id, { onDelete: 'cascade' })
     .notNull(),
+  documentAssetId: text('document_asset_id'),
   pageIndex: integer('page_index').default(0).notNull(),
   seq: integer('seq').notNull(),
   objectId: text('object_id').notNull(),
@@ -359,7 +363,14 @@ export const whiteboardOperations = pgTable('whiteboard_operations', {
   authorKey: text('author_key').notNull(),
   payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => ({
+  sessionDocumentPageSeqIdx: index('whiteboard_ops_doc_page_seq_idx').on(
+    table.sessionId,
+    table.documentAssetId,
+    table.pageIndex,
+    table.seq,
+  ),
+}));
 
 export const uploadedAssets = pgTable('uploaded_assets', {
   id: uuid('id').defaultRandom().primaryKey(),

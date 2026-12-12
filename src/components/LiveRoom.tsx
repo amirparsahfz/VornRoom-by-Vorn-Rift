@@ -71,6 +71,7 @@ import type {
 import { type BoardShape, WhiteboardCanvas } from './WhiteboardCanvas.tsx';
 import { VornLogoIcon } from './VornLogoIcon.tsx';
 import { PerformanceModeSelect } from './PerformanceModeSelect.tsx';
+import { PdfPresentation } from './PdfPresentation.tsx';
 
 function pickRecorderMime(candidates: string[]): string | undefined {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return undefined;
@@ -306,6 +307,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
 
   // Active stage shared file
   const [activeFilePreview, setActiveFilePreview] = useState<{ asset: RoomAsset; url: string } | null>(null);
+  const [presentationUrl, setPresentationUrl] = useState<string | null>(null);
+  const [presentationUrlError, setPresentationUrlError] = useState('');
+  const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState({ completed: 0, total: 0 });
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [fitWidth, setFitWidth] = useState(true);
 
   // Panel local form states
@@ -711,6 +717,33 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     }
   }, [roomToken, roomFetch, sessionId, isFa]);
 
+  const activePresentationAsset = useMemo(
+    () => assets.find((asset) => asset.id === session?.activeDocumentAssetId && asset.mimeType === 'application/pdf') ?? null,
+    [assets, session?.activeDocumentAssetId],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const assetId = session?.activeDocumentAssetId;
+    if (!assetId || !activePresentationAsset || activePresentationAsset.visibility !== 'room_shared') {
+      setPresentationUrl(null);
+      setPresentationUrlError('');
+      return;
+    }
+    setPresentationUrl(null);
+    setPresentationUrlError('');
+    void roomFetch(`/api/rooms/${sessionId}/files/${assetId}/view-url`)
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.url) throw new Error(payload.error || (isFa ? 'دریافت فایل ارائه ناموفق بود.' : 'Unable to load presentation file.'));
+        if (!cancelled) setPresentationUrl(String(payload.url));
+      })
+      .catch((error) => {
+        if (!cancelled) setPresentationUrlError(error instanceof Error ? error.message : 'Unable to load PDF.');
+      });
+    return () => { cancelled = true; };
+  }, [session?.activeDocumentAssetId, activePresentationAsset, roomFetch, sessionId, isFa]);
+
   useEffect(() => {
     meKeyRef.current = me?.participantKey ?? '';
   }, [me?.participantKey]);
@@ -980,9 +1013,24 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               setChatMsgs((prev) => prev.map((m) => (m.id === id ? { ...m, deleted: true, body: '' } : m)));
               break;
             }
+            case 'presentation:changed': {
+              const assetId = typeof msg.payload['assetId'] === 'string' ? msg.payload['assetId'] : null;
+              const pageIndex = Math.max(0, Math.min(499, Number(msg.payload['pageIndex'] ?? 0) || 0));
+              setSession((prev) => prev ? { ...prev, activeDocumentAssetId: assetId, activeDocumentPage: pageIndex } : prev);
+              setActiveFilePreview(null);
+              if (assetId) setStageTab('file');
+              else setStageTab('video');
+              break;
+            }
+            case 'presentation:page': {
+              const assetId = String(msg.payload['assetId'] || '');
+              const pageIndex = Math.max(0, Math.min(499, Number(msg.payload['pageIndex'] ?? 0) || 0));
+              setSession((prev) => prev?.activeDocumentAssetId === assetId ? { ...prev, activeDocumentPage: pageIndex } : prev);
+              break;
+            }
             case 'wb:op': {
               const op = msg.payload as unknown as WhiteboardOp;
-              setWbOps((prev) => (prev.some((o) => o.seq === op.seq) ? prev : [...prev, op]));
+              setWbOps((prev) => (prev.some((o) => o.id === op.id) ? prev : [...prev, op]));
               setRemoteDrafts((prev) => {
                 if (!prev[op.authorKey]) return prev;
                 const copy = { ...prev };
@@ -1675,26 +1723,81 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     void loadRoomState();
   };
 
-  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
+  const handleUploadFiles = async (files: FileList | File[]) => {
+    const queue = Array.from(files);
+    if (!queue.length) return;
     setFileError('');
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('visibility', uploadVisibility);
-    fd.append('allowDownload', String(uploadAllowDownload));
-    const resp = await roomFetch(`/api/rooms/${sessionId}/files`, { method: 'POST', body: fd });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      setFileError(data.error || 'Upload rejected.');
-    } else {
+    const maxBytes = 25 * 1024 * 1024;
+    const allowed = /\.(pdf|png|jpe?g|webp)$/i;
+    const invalid = queue.filter((file) => !allowed.test(file.name) || file.size > maxBytes || file.size === 0);
+    if (invalid.length) {
+      setFileError(isFa
+        ? `این فایل‌ها قابل آپلود نیستند (فرمت نامعتبر یا بیش از ۲۵ مگابایت): ${invalid.map((file) => file.name).join('، ')}`
+        : `These files are unsupported, empty, or larger than 25 MB: ${invalid.map((file) => file.name).join(', ')}`);
+    }
+    const valid = queue.filter((file) => allowed.test(file.name) && file.size > 0 && file.size <= maxBytes);
+    if (!valid.length) return;
+    setUploadingFiles(true);
+    setUploadProgress({ completed: 0, total: valid.length });
+    const failures: string[] = [];
+    try {
+      for (let index = 0; index < valid.length; index += 1) {
+        const file = valid[index];
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('visibility', uploadVisibility);
+        fd.append('allowDownload', String(uploadAllowDownload));
+        try {
+          const response = await roomFetch(`/api/rooms/${sessionId}/files`, { method: 'POST', body: fd });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) failures.push(`${file.name}: ${data.error || 'Upload failed.'}`);
+        } catch {
+          failures.push(`${file.name}: ${isFa ? 'خطای ارتباط با سرور' : 'Network error'}`);
+        }
+        setUploadProgress({ completed: index + 1, total: valid.length });
+      }
+      if (failures.length) setFileError((current) => [current, ...failures].filter(Boolean).join('\n'));
       void loadRoomState();
+    } finally {
+      setUploadingFiles(false);
     }
   };
 
+  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.currentTarget.files ?? []);
+    e.currentTarget.value = '';
+    if (files.length) await handleUploadFiles(files);
+  };
+
   const handleOpenAsset = async (asset: RoomAsset) => {
-    const resp = await roomFetch(`/api/rooms/${sessionId}/files/${asset.id}/signed-url`);
+    if (asset.mimeType === 'application/pdf') {
+      if (asset.visibility !== 'room_shared') {
+        const resp = await roomFetch(`/api/rooms/${sessionId}/files/${asset.id}/view-url`);
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.url) {
+          showNotice(data.error || (isFa ? 'فایل باز نشد.' : 'Unable to open file.'));
+          return;
+        }
+        setActiveFilePreview({ asset, url: data.url });
+        setStageTab('file');
+        return;
+      }
+      if (!isHostOrMod) {
+        if (session?.activeDocumentAssetId === asset.id) setStageTab('file');
+        else showNotice(isFa ? 'مدرس باید این فایل را برای کلاس ارائه کند.' : 'The presenter must start this PDF for the room.');
+        return;
+      }
+      if (wsRef.current?.readyState !== WebSocket.OPEN) {
+        showNotice(isFa ? 'اتصال کلاس برقرار نیست؛ دوباره تلاش کن.' : 'Class connection is not ready. Please retry.');
+        return;
+      }
+      setActiveFilePreview(null);
+      emitWs('presentation:open', { assetId: asset.id });
+      setStageTab('file');
+      return;
+    }
+
+    const resp = await roomFetch(`/api/rooms/${sessionId}/files/${asset.id}/view-url`);
     if (!resp.ok) {
       const d = await resp.json().catch(() => ({}));
       showNotice(d.error || (isFa ? 'فایل باز نشد.' : 'Unable to open file.'));
@@ -2718,7 +2821,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                 </button>
               )}
 
-              {activeFilePreview && (
+              {(activeFilePreview || activePresentationAsset) && (
                 <button
                   type="button"
                   onClick={() => setStageTab('file')}
@@ -2730,7 +2833,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                     <motion.span layoutId="liveStageTab" className="absolute inset-0 rounded-[9px] vd-btn-primary -z-0" />
                   )}
                   <FileText className="w-3.5 h-3.5 relative z-10" />
-                  <span className="truncate max-w-[140px] relative z-10">{activeFilePreview.asset.filename}</span>
+                  <span className="truncate max-w-[140px] relative z-10">{activeFilePreview?.asset.filename || activePresentationAsset?.filename}</span>
                 </button>
               )}
             </div>
@@ -2797,44 +2900,77 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               />
             )}
 
-            {stageTab === 'file' && activeFilePreview && (
+            {stageTab === 'file' && (activePresentationAsset || activeFilePreview) && (
               <div className="h-full flex flex-col rounded-[22px] overflow-hidden fv-glass">
-                <div className="px-4 py-2 border-b border-[var(--fv-border)] flex items-center justify-between text-xs">
-                  <span className="font-semibold">{activeFilePreview.asset.filename}</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFitWidth(!fitWidth)}
-                      className="px-2.5 py-1 rounded-[7px] fv-glass-blue cursor-pointer"
-                    >
-                      {fitWidth ? (isFa ? 'اندازه واقعی' : 'Actual Size') : isFa ? 'هم‌اندازه صفحه' : 'Fit Width'}
-                    </button>
+                <div className="px-4 py-2 border-b border-[var(--fv-border)] flex items-center justify-between text-xs gap-3">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <FileText className="w-4 h-4 shrink-0 text-[#935073]" />
+                    <span className="font-semibold truncate">{activeFilePreview?.asset.filename || activePresentationAsset?.filename}</span>
+                    {activePresentationAsset && !activeFilePreview && <span className="px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-600 whitespace-nowrap">{isFa ? 'ارائه زنده' : 'Live presentation'}</span>}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {activeFilePreview && (
+                      <button type="button" onClick={() => setFitWidth(!fitWidth)} className="px-2.5 py-1 rounded-[7px] fv-glass-blue cursor-pointer">
+                        {fitWidth ? (isFa ? 'اندازه واقعی' : 'Actual Size') : isFa ? 'هم‌اندازه صفحه' : 'Fit Width'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveFilePreview(null);
-                        setStageTab('video');
+                        if (activeFilePreview) {
+                          setActiveFilePreview(null);
+                          setStageTab(activePresentationAsset ? 'file' : 'video');
+                        } else if (activePresentationAsset && isHostOrMod) {
+                          emitWs('presentation:close', {});
+                          setStageTab('video');
+                        }
                       }}
-                      className="px-2.5 py-1 rounded-[7px] text-rose-500 cursor-pointer"
+                      disabled={Boolean(activePresentationAsset && !activeFilePreview && !isHostOrMod)}
+                      title={activePresentationAsset && !activeFilePreview && !isHostOrMod ? (isFa ? 'فقط مدرس می‌تواند ارائه را ببندد' : 'Only the presenter can close the presentation') : undefined}
+                      className="px-2.5 py-1 rounded-[7px] text-rose-500 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {isFa ? 'بستن' : 'Close'}
                     </button>
                   </div>
                 </div>
-                <div className="flex-1 overflow-auto flex items-center justify-center bg-black/5 dark:bg-black/25 p-4">
-                  {activeFilePreview.asset.mimeType.startsWith('image/') ? (
-                    <img
-                      src={activeFilePreview.url}
-                      alt={activeFilePreview.asset.filename}
-                      className={fitWidth ? 'max-w-full max-h-full object-contain' : 'max-w-none'}
-                    />
-                  ) : (
-                    <iframe
-                      title={activeFilePreview.asset.filename}
-                      src={activeFilePreview.url}
-                      className="w-full h-full min-h-[320px] rounded-[12px] border-0 bg-white"
-                    />
-                  )}
+                <div className="flex-1 min-h-0 overflow-hidden bg-black/5 dark:bg-black/25 p-2 md:p-3">
+                  {activeFilePreview ? (
+                    activeFilePreview.asset.mimeType.startsWith('image/') ? (
+                      <div className="w-full h-full overflow-auto flex items-center justify-center">
+                        <img src={activeFilePreview.url} alt={activeFilePreview.asset.filename} className={fitWidth ? 'max-w-full max-h-full object-contain' : 'max-w-none'} />
+                      </div>
+                    ) : (
+                      <iframe title={activeFilePreview.asset.filename} src={activeFilePreview.url} className="w-full h-full min-h-[320px] rounded-[12px] border-0 bg-white" />
+                    )
+                  ) : activePresentationAsset ? (
+                    presentationUrl ? (
+                      <PdfPresentation
+                        asset={activePresentationAsset}
+                        url={presentationUrl}
+                        pageIndex={session?.activeDocumentPage ?? 0}
+                        locale={locale}
+                        canDraw={canDrawWhiteboard}
+                        canNavigatePages={isHostOrMod}
+                        authorKey={me?.participantKey || ''}
+                        ops={wbOps}
+                        remoteDrafts={remoteDrafts}
+                        remoteLasers={remoteLasers}
+                        onEmitOp={(op) => emitWs('wb:op', { pageIndex: op.pageIndex, objectId: op.objectId, opType: op.opType, data: op.payload, documentAssetId: activePresentationAsset.id })}
+                        onEmitDraft={(pageIndex, objectId, shape) => emitWs('wb:draft', { pageIndex, objectId, shape, documentAssetId: activePresentationAsset.id })}
+                        onEmitLaser={(pageIndex, x, y, active) => emitWs('wb:laser', { pageIndex, x, y, active, documentAssetId: activePresentationAsset.id })}
+                        onPageChange={(pageIndex) => {
+                          if (!isHostOrMod || session?.activeDocumentAssetId !== activePresentationAsset.id) return;
+                          setSession((prev) => prev ? { ...prev, activeDocumentPage: pageIndex } : prev);
+                          emitWs('presentation:page', { assetId: activePresentationAsset.id, pageIndex });
+                        }}
+                      />
+                    ) : (
+                      <div className="h-full flex flex-col items-center justify-center gap-3 text-[var(--fv-muted)] text-center">
+                        <div className="w-8 h-8 rounded-full border-[3px] border-[#935073]/20 border-t-[#935073] animate-spin" />
+                        <span>{presentationUrlError || (isFa ? 'در حال بارگذاری سند برای همه...' : 'Loading the shared presentation…')}</span>
+                      </div>
+                    )
+                  ) : null}
                 </div>
               </div>
             )}
@@ -3562,32 +3698,36 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                 {sidePanel === 'files' && (
                   <div className="space-y-4 text-xs">
                     {isHostOrMod && (
-                      <div className="p-3 rounded-[14px] fv-glass-blue space-y-2.5">
-                        <div className="font-bold">{isFa ? 'آپلود جزوه (PDF / عکس)' : 'Upload Slides or PDF'}</div>
-                        <div className="flex flex-wrap gap-3">
-                          <select
-                            value={uploadVisibility}
-                            onChange={(e) => setUploadVisibility(e.target.value as 'room_shared' | 'private')}
-                            className="h-8 px-2 rounded-[7px] vd-surface-input"
-                          >
-                            <option value="room_shared">{isFa ? 'برای همه' : 'Shared with Room'}</option>
-                            <option value="private">{isFa ? 'فقط خودم' : 'Private to Host'}</option>
+                      <div
+                        className={`p-3 rounded-[14px] border border-dashed transition-colors space-y-3 ${isDraggingFiles ? 'border-[#935073] bg-[#935073]/10' : 'fv-glass-blue border-[var(--fv-border)]'}`}
+                        onDragOver={(event) => { event.preventDefault(); setIsDraggingFiles(true); }}
+                        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDraggingFiles(false); }}
+                        onDrop={(event) => { event.preventDefault(); setIsDraggingFiles(false); if (!uploadingFiles && event.dataTransfer.files.length) void handleUploadFiles(event.dataTransfer.files); }}
+                      >
+                        <div className="flex items-start gap-2">
+                          <div className="w-9 h-9 rounded-[10px] bg-[#935073]/12 text-[#935073] flex items-center justify-center shrink-0"><Upload className="w-4 h-4" /></div>
+                          <div className="min-w-0">
+                            <div className="font-bold">{isFa ? 'افزودن جزوه و فایل آموزشی' : 'Add teaching materials'}</div>
+                            <div className="text-[11px] text-[var(--fv-muted)] mt-1">{isFa ? 'فایل‌ها را اینجا رها کن یا انتخاب کن؛ PDF تا ۲۵ مگابایت، امکان انتخاب چند فایل' : 'Drop files here or browse. PDFs up to 25 MB; multiple files supported.'}</div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-3 items-center">
+                          <select value={uploadVisibility} onChange={(e) => setUploadVisibility(e.target.value as 'room_shared' | 'private')} disabled={uploadingFiles} className="h-8 px-2 rounded-[7px] vd-surface-input">
+                            <option value="room_shared">{isFa ? 'اشتراک با کلاس' : 'Share with class'}</option>
+                            <option value="private">{isFa ? 'خصوصی برای مدرس' : 'Private to presenter'}</option>
                           </select>
                           <label className="flex items-center gap-1">
-                            <input
-                              type="checkbox"
-                              checked={uploadAllowDownload}
-                              onChange={(e) => setUploadAllowDownload(e.target.checked)}
-                            />
+                            <input type="checkbox" checked={uploadAllowDownload} disabled={uploadingFiles} onChange={(e) => setUploadAllowDownload(e.target.checked)} />
                             <span>{isFa ? 'اجازه دانلود' : 'Allow download'}</span>
                           </label>
+                          <label className={`h-9 px-3 rounded-[9px] vd-btn-primary font-semibold inline-flex items-center gap-1.5 cursor-pointer ${uploadingFiles ? 'opacity-50 pointer-events-none' : ''}`}>
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{isFa ? 'انتخاب فایل‌ها' : 'Browse files'}</span>
+                            <input type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp" onChange={handleUploadFile} disabled={uploadingFiles} className="hidden" />
+                          </label>
                         </div>
-                        <label className="h-9 px-3 rounded-[9px] vd-btn-primary font-semibold inline-flex items-center gap-1.5 cursor-pointer">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>{isFa ? 'انتخاب فایل' : 'Select File'}</span>
-                          <input type="file" accept=".pdf,image/png,image/jpeg,image/webp" onChange={handleUploadFile} className="hidden" />
-                        </label>
-                        {fileError && <div className="text-rose-500">{fileError}</div>}
+                        {uploadingFiles && <div className="space-y-1"><div className="flex justify-between text-[11px] text-[var(--fv-muted)]"><span>{isFa ? 'در حال آپلود...' : 'Uploading files…'}</span><span>{uploadProgress.completed}/{uploadProgress.total}</span></div><div className="h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden"><div className="h-full bg-[#935073] transition-all" style={{ width: `${uploadProgress.total ? (uploadProgress.completed / uploadProgress.total) * 100 : 0}%` }} /></div></div>}
+                        {fileError && <div className="text-rose-500 whitespace-pre-wrap text-[11px]">{fileError}</div>}
                       </div>
                     )}
 

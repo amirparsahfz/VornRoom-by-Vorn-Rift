@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   attendanceSegments,
@@ -8,6 +8,7 @@ import {
   organizations,
   sessionParticipants,
   sessions,
+  uploadedAssets,
   whiteboardOperations,
 } from '../db/schema.ts';
 import { verifyRoomToken, type RoomTokenPayload } from './security.ts';
@@ -397,32 +398,59 @@ export function attachWebSocketGateway(server: HttpServer) {
 
             const objectId = String(payload['objectId'] || '').slice(0, 120);
             const rawOpType = String(payload['opType'] || 'add');
-            const opType = ['add', 'update', 'delete', 'clear'].includes(rawOpType) ? rawOpType : 'add';
+            const opType = ['add', 'update', 'delete', 'clear_page', 'clear'].includes(rawOpType) ? (rawOpType === 'clear' ? 'clear_page' : rawOpType) : 'add';
             const rawPage = Number(payload['pageIndex'] ?? 0);
-            const pageIndex = Number.isFinite(rawPage) ? Math.max(0, Math.min(9, Math.trunc(rawPage))) : 0;
+            const pageIndex = Number.isFinite(rawPage) ? Math.max(0, Math.min(499, Math.trunc(rawPage))) : 0;
+            const documentAssetId = typeof payload['documentAssetId'] === 'string' ? payload['documentAssetId'].slice(0, 80) : null;
             if (!objectId) return;
 
-            const latest = await db
-              .select({ seq: whiteboardOperations.seq })
-              .from(whiteboardOperations)
-              .where(eq(whiteboardOperations.sessionId, tokenPayload.sessionId))
-              .orderBy(desc(whiteboardOperations.seq))
-              .limit(1);
-            const nextSeq = (latest[0]?.seq ?? 0) + 1;
+            if (documentAssetId) {
+              const [documentAsset] = await db
+                .select({ id: uploadedAssets.id, visibility: uploadedAssets.visibility, mimeType: uploadedAssets.mimeType })
+                .from(uploadedAssets)
+                .where(and(eq(uploadedAssets.id, documentAssetId), eq(uploadedAssets.sessionId, tokenPayload.sessionId)))
+                .limit(1);
+              if (!documentAsset || documentAsset.mimeType !== 'application/pdf' || (documentAsset.visibility !== 'room_shared' && tokenPayload.role !== 'host')) return;
+            }
 
-            const [opRow] = await db
-              .insert(whiteboardOperations)
-              .values({
-                organizationId: tokenPayload.organizationId,
-                sessionId: tokenPayload.sessionId,
-                pageIndex,
-                seq: nextSeq,
-                objectId,
-                opType,
-                authorKey: tokenPayload.participantKey,
-                payload: (payload['data'] as Record<string, unknown>) ?? {},
-              })
-              .returning();
+            const operationPayload = payload['data'];
+            if (operationPayload !== undefined && (operationPayload === null || typeof operationPayload !== 'object' || Array.isArray(operationPayload))) return;
+            let serializedPayload = '{}';
+            try {
+              serializedPayload = JSON.stringify(operationPayload ?? {});
+            } catch {
+              return;
+            }
+            // Keep individual annotation records small to protect the room and database.
+            if (serializedPayload.length > 48_000) return;
+
+            // A transaction-scoped PostgreSQL advisory lock guarantees monotonically
+            // increasing sequence numbers even when several students draw at once.
+            const opRow = await db.transaction(async (tx) => {
+              await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${tokenPayload.sessionId}))`);
+              const latest = await tx
+                .select({ seq: whiteboardOperations.seq })
+                .from(whiteboardOperations)
+                .where(eq(whiteboardOperations.sessionId, tokenPayload.sessionId))
+                .orderBy(desc(whiteboardOperations.seq))
+                .limit(1);
+              const nextSeq = (latest[0]?.seq ?? 0) + 1;
+              const [saved] = await tx
+                .insert(whiteboardOperations)
+                .values({
+                  organizationId: tokenPayload.organizationId,
+                  sessionId: tokenPayload.sessionId,
+                  documentAssetId,
+                  pageIndex,
+                  seq: nextSeq,
+                  objectId,
+                  opType,
+                  authorKey: tokenPayload.participantKey,
+                  payload: (operationPayload as Record<string, unknown>) ?? {},
+                })
+                .returning();
+              return saved;
+            });
 
             broadcastToRoom(tokenPayload.sessionId, 'wb:op', opRow);
             return;
@@ -440,14 +468,25 @@ export function attachWebSocketGateway(server: HttpServer) {
               tokenPayload.capabilities.includes('room.draw_whiteboard');
             if (!canDraw) return;
 
+            const documentAssetId = typeof payload['documentAssetId'] === 'string' ? payload['documentAssetId'].slice(0, 80) : null;
+            if (documentAssetId) {
+              const [documentAsset] = await db
+                .select({ id: uploadedAssets.id, visibility: uploadedAssets.visibility, mimeType: uploadedAssets.mimeType })
+                .from(uploadedAssets)
+                .where(and(eq(uploadedAssets.id, documentAssetId), eq(uploadedAssets.sessionId, tokenPayload.sessionId)))
+                .limit(1);
+              if (!documentAsset || documentAsset.visibility !== 'room_shared' || documentAsset.mimeType !== 'application/pdf') return;
+            }
+
             if (msg.event === 'wb:laser') {
               broadcastToRoom(
                 tokenPayload.sessionId,
                 'wb:laser',
                 {
+                  documentAssetId,
                   authorKey: tokenPayload.participantKey,
                   displayName: tokenPayload.displayName,
-                  pageIndex: Number(payload['pageIndex'] ?? 0),
+                  pageIndex: Math.max(0, Math.min(499, Number(payload['pageIndex'] ?? 0))),
                   x: Number(payload['x'] ?? 0),
                   y: Number(payload['y'] ?? 0),
                   active: Boolean(payload['active']),
@@ -459,14 +498,49 @@ export function attachWebSocketGateway(server: HttpServer) {
                 tokenPayload.sessionId,
                 'wb:draft',
                 {
+                  documentAssetId,
                   authorKey: tokenPayload.participantKey,
-                  pageIndex: Number(payload['pageIndex'] ?? 0),
+                  pageIndex: Math.max(0, Math.min(499, Number(payload['pageIndex'] ?? 0))),
                   objectId: String(payload['objectId'] || ''),
                   shape: (payload['shape'] as Record<string, unknown> | null) ?? null,
                 },
                 tokenPayload.participantKey,
               );
             }
+            return;
+          }
+
+          if (msg.event === 'presentation:open') {
+            if (tokenPayload.role !== 'host' && tokenPayload.role !== 'moderator') return;
+            const assetId = String(payload['assetId'] || '').slice(0, 80);
+            const [asset] = await db
+              .select({ id: uploadedAssets.id, visibility: uploadedAssets.visibility, mimeType: uploadedAssets.mimeType })
+              .from(uploadedAssets)
+              .where(and(eq(uploadedAssets.id, assetId), eq(uploadedAssets.sessionId, tokenPayload.sessionId)))
+              .limit(1);
+            if (!asset || asset.visibility !== 'room_shared' || asset.mimeType !== 'application/pdf') return;
+            await db.update(sessions).set({ activeDocumentAssetId: asset.id, activeDocumentPage: 0 }).where(eq(sessions.id, tokenPayload.sessionId));
+            broadcastToRoom(tokenPayload.sessionId, 'presentation:changed', { assetId: asset.id, pageIndex: 0 });
+            return;
+          }
+
+          if (msg.event === 'presentation:close') {
+            if (tokenPayload.role !== 'host' && tokenPayload.role !== 'moderator') return;
+            await db.update(sessions).set({ activeDocumentAssetId: null, activeDocumentPage: 0 }).where(eq(sessions.id, tokenPayload.sessionId));
+            broadcastToRoom(tokenPayload.sessionId, 'presentation:changed', { assetId: null, pageIndex: 0 });
+            return;
+          }
+
+          if (msg.event === 'presentation:page') {
+            if (tokenPayload.role !== 'host' && tokenPayload.role !== 'moderator') return;
+            const assetId = String(payload['assetId'] || '').slice(0, 80);
+            const pageIndex = Math.max(0, Math.min(499, Math.trunc(Number(payload['pageIndex'] ?? 0)) || 0));
+            const updated = await db
+              .update(sessions)
+              .set({ activeDocumentPage: pageIndex })
+              .where(and(eq(sessions.id, tokenPayload.sessionId), eq(sessions.activeDocumentAssetId, assetId)))
+              .returning({ id: sessions.id });
+            if (updated.length) broadcastToRoom(tokenPayload.sessionId, 'presentation:page', { assetId, pageIndex });
             return;
           }
 

@@ -2019,7 +2019,7 @@ export function registerRoutes(app: Express) {
         .select()
         .from(whiteboardOperations)
         .where(eq(whiteboardOperations.sessionId, sessionRow.id))
-        .orderBy(whiteboardOperations.seq);
+        .orderBy(whiteboardOperations.seq, whiteboardOperations.createdAt, whiteboardOperations.id);
 
       const allChat = await db
         .select()
@@ -2244,34 +2244,72 @@ export function registerRoutes(app: Express) {
         return;
       }
 
-      const dir = ensureStorageDir('assets');
+      ensureStorageDir('assets');
       const safeKey = path.join('assets', `${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${path.basename(req.file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_')}`);
       const fullPath = resolveSafeStoragePath(safeKey);
-      fs.writeFileSync(fullPath, req.file.buffer);
+      await fs.promises.writeFile(fullPath, req.file.buffer, { flag: 'wx' });
 
       const visibility = req.body?.visibility === 'private' ? 'private' : 'room_shared';
       const allowDownload = req.body?.allowDownload === 'true' || req.body?.allowDownload === true;
 
-      const [asset] = await db
-        .insert(uploadedAssets)
-        .values({
-          organizationId: roomUser.organizationId,
-          sessionId: roomUser.sessionId,
-          uploaderUserId: sessionRow.hostUserId,
-          filename: req.file.originalname,
-          mimeType: check.mime,
-          sizeBytes: req.file.size,
-          storageKey: safeKey,
-          visibility,
-          allowDownload,
-        })
-        .returning();
+      let asset: typeof uploadedAssets.$inferSelect | undefined;
+      try {
+        const inserted = await db
+          .insert(uploadedAssets)
+          .values({
+            organizationId: roomUser.organizationId,
+            sessionId: roomUser.sessionId,
+            uploaderUserId: sessionRow.hostUserId,
+            filename: req.file.originalname,
+            mimeType: check.mime,
+            sizeBytes: req.file.size,
+            storageKey: safeKey,
+            visibility,
+            allowDownload,
+          })
+          .returning();
+        asset = inserted[0];
+      } catch (error) {
+        // Do not leave an orphaned PDF in the storage volume when metadata fails.
+        await fs.promises.unlink(fullPath).catch(() => undefined);
+        throw error;
+      }
+      if (!asset) {
+        await fs.promises.unlink(fullPath).catch(() => undefined);
+        throw new Error('Uploaded file metadata was not returned by the database.');
+      }
 
       broadcastToRoom(roomUser.sessionId, 'assets:changed', {});
       res.status(201).json({ asset });
     } catch (error) {
       console.error('Upload room file error:', error);
       res.status(500).json({ error: 'File upload failed.' });
+    }
+  });
+
+  app.get('/api/rooms/:sessionId/files/:assetId/view-url', requireRoomToken, async (req: RoomAuthedRequest, res) => {
+    try {
+      const roomUser = req.roomUser!;
+      const [asset] = await db
+        .select()
+        .from(uploadedAssets)
+        .where(and(eq(uploadedAssets.id, req.params['assetId']), eq(uploadedAssets.sessionId, roomUser.sessionId)));
+      if (!asset) {
+        res.status(404).json({ error: 'Asset not found' });
+        return;
+      }
+      if (asset.visibility === 'private' && roomUser.role !== 'host') {
+        res.status(403).json({ error: 'Private asset' });
+        return;
+      }
+      // Preview access is deliberately separate from the download permission.
+      // The browser must be able to read a shared PDF to present it, even when
+      // the host has disabled the normal Download button.
+      const token = signDownloadToken('asset', asset.id, asset.organizationId, 14400, true);
+      res.json({ url: `/api/downloads/${token}` });
+    } catch (error) {
+      console.error('Asset preview URL error:', error);
+      res.status(500).json({ error: 'Unable to issue preview URL.' });
     }
   });
 
@@ -2330,8 +2368,10 @@ export function registerRoutes(app: Express) {
         }
         res.setHeader('Content-Type', asset.mimeType);
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Content-Security-Policy', 'sandbox');
-        res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(asset.filename)}"`);
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(asset.filename)}`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('Accept-Ranges', 'bytes');
         res.sendFile(full);
         return;
       }

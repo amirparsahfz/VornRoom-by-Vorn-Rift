@@ -81,6 +81,15 @@ interface WhiteboardCanvasProps {
   syncedPageIndex?: number | null;
   onEmitPageChange?: (pageIndex: number) => void;
   onUploadBackdrop?: (file: File) => Promise<string | null>;
+  documentAssetId?: string | null;
+  pageCountOverride?: number | null;
+  surfaceAspectRatio?: number | null;
+  logicalWidth?: number;
+  logicalHeight?: number;
+  backdropOpacity?: number;
+  canNavigatePages?: boolean;
+  allowImageBackdrop?: boolean;
+  onPageIndexChange?: (pageIndex: number) => void;
 }
 
 const LOGICAL_W = 1280;
@@ -107,13 +116,25 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   syncedPageIndex,
   onEmitPageChange,
   onUploadBackdrop,
+  documentAssetId = null,
+  pageCountOverride = null,
+  surfaceAspectRatio = null,
+  logicalWidth = LOGICAL_W,
+  logicalHeight = LOGICAL_H,
+  backdropOpacity = 0.65,
+  canNavigatePages = true,
+  allowImageBackdrop = true,
+  onPageIndexChange,
 }) => {
   const isFa = locale === 'fa';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const surfaceContainerRef = useRef<HTMLDivElement | null>(null);
+  const backdropImageRef = useRef<HTMLImageElement | null>(null);
+  const [surfaceSize, setSurfaceSize] = useState({ width: 0, height: 0 });
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [pageIndex, setPageIndex] = useState(0);
-  const [pageCount, setPageCount] = useState(4);
+  const [pageCount, setPageCount] = useState(pageCountOverride ?? 4);
   const [followHostPage, setFollowHostPage] = useState(true);
   const [tool, setTool] = useState<ToolType>('pen');
   const [color, setColor] = useState('#502D55');
@@ -135,6 +156,39 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   const lastLaserEmitRef = useRef(0);
   const [localBackdropUrl, setLocalBackdropUrl] = useState<string | null>(null);
   const [fontsLoadedTick, setFontsLoadedTick] = useState(0);
+  const canvasWidth = Math.max(320, Math.round(logicalWidth));
+  const canvasHeight = Math.max(240, Math.round(logicalHeight));
+
+  useEffect(() => {
+    if (typeof pageCountOverride === 'number' && Number.isFinite(pageCountOverride)) {
+      const safeCount = Math.max(1, Math.min(500, Math.trunc(pageCountOverride)));
+      setPageCount(safeCount);
+      setPageIndex((current) => Math.min(current, safeCount - 1));
+    }
+  }, [pageCountOverride]);
+
+  useEffect(() => {
+    const host = surfaceContainerRef.current;
+    if (!host) return;
+    const update = () => {
+      const rect = host.getBoundingClientRect();
+      let width = Math.max(1, rect.width - 16);
+      let height = Math.max(1, rect.height - 16);
+      if (surfaceAspectRatio && Number.isFinite(surfaceAspectRatio) && surfaceAspectRatio > 0) {
+        if (width / height > surfaceAspectRatio) width = height * surfaceAspectRatio;
+        else height = width / surfaceAspectRatio;
+      }
+      setSurfaceSize((previous) =>
+        Math.abs(previous.width - width) < 1 && Math.abs(previous.height - height) < 1
+          ? previous
+          : { width, height },
+      );
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [surfaceAspectRatio]);
 
   // Re-render once custom Persian Vazirmatn font finishes loading
   useEffect(() => {
@@ -146,20 +200,21 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   // Follow presenter page changes when enabled
   useEffect(() => {
     if (typeof syncedPageIndex === 'number' && followHostPage) {
-      setPageIndex(syncedPageIndex);
-      if (syncedPageIndex + 1 > pageCount) {
-        setPageCount(Math.min(10, syncedPageIndex + 1));
-      }
+      const nextPage = Math.max(0, Math.min(pageCount - 1, Math.trunc(syncedPageIndex)));
+      setPageIndex(nextPage);
+      onPageIndexChange?.(nextPage);
+      if (pageCountOverride == null && nextPage + 1 > pageCount) setPageCount(Math.min(10, nextPage + 1));
     }
-  }, [syncedPageIndex, followHostPage, pageCount]);
+  }, [syncedPageIndex, followHostPage, pageCount, pageCountOverride, onPageIndexChange]);
 
-  // Expand available pages if server history already has higher page indices
+  // Expand the ordinary whiteboard only. PDF page counts come from PDF.js.
   useEffect(() => {
-    const maxOpPage = ops.reduce((max, o) => Math.max(max, o.pageIndex), 0);
-    if (maxOpPage + 1 > pageCount) {
-      setPageCount(Math.min(10, maxOpPage + 1));
-    }
-  }, [ops, pageCount]);
+    if (pageCountOverride != null) return;
+    const maxOpPage = ops
+      .filter((op) => (op.documentAssetId ?? null) === (documentAssetId ?? null))
+      .reduce((max, operation) => Math.max(max, operation.pageIndex), 0);
+    if (maxOpPage + 1 > pageCount) setPageCount(Math.min(10, maxOpPage + 1));
+  }, [ops, pageCount, pageCountOverride, documentAssetId]);
 
   // Auto-focus inline Persian text editor when opened
   useEffect(() => {
@@ -175,7 +230,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     let bUrl: string | null = null;
 
     const pageOps = ops
-      .filter((o) => o.pageIndex === pageIndex)
+      .filter((o) => o.pageIndex === pageIndex && (o.documentAssetId ?? null) === (documentAssetId ?? null))
       .sort((a, b) => a.seq - b.seq);
 
     for (const op of pageOps) {
@@ -197,7 +252,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       }
     }
     return { shapes: Array.from(map.values()), resolvedGrid: gMode, syncedBackdrop: bUrl };
-  }, [ops, pageIndex]);
+  }, [ops, pageIndex, documentAssetId]);
 
   const effectiveBackdrop = syncedBackdrop || localBackdropUrl || backdropImageUrl || null;
 
@@ -232,11 +287,12 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     const H = canvas.height;
     ctx.clearRect(0, 0, W, H);
 
-    // Translucent/white canvas background so backdrop image underneath shows cleanly when present
+    // PDF pages are rendered underneath this transparent annotation layer.
+    // Ordinary whiteboard backdrops retain the subtle wash used by the board.
     if (!effectiveBackdrop) {
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, W, H);
-    } else {
+    } else if (!(documentAssetId && backdropImageUrl)) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
       ctx.fillRect(0, 0, W, H);
     }
@@ -383,7 +439,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
 
     // Remote real-time in-flight drafts
     for (const d of Object.values(remoteDrafts)) {
-      if (d.pageIndex === pageIndex && d.shape) {
+      if (d.pageIndex === pageIndex && (d.documentAssetId ?? null) === (documentAssetId ?? null) && d.shape) {
         drawShape(d.shape as unknown as BoardShape, false, true);
       }
     }
@@ -405,7 +461,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
 
     // Remote laser pointers synced from instructor / collaborators
     for (const rl of Object.values(remoteLasers)) {
-      if (!rl.active || rl.pageIndex !== pageIndex) continue;
+      if (!rl.active || rl.pageIndex !== pageIndex || (rl.documentAssetId ?? null) !== (documentAssetId ?? null)) continue;
       ctx.save();
       ctx.fillStyle = '#EF4444';
       ctx.beginPath();
@@ -435,6 +491,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     remoteDrafts,
     remoteLasers,
     pageIndex,
+    documentAssetId,
+    backdropImageUrl,
     effectiveBackdrop,
     fontsLoadedTick,
     getTextMetricsBox,
@@ -852,6 +910,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     if (!ectx) return;
     ectx.fillStyle = '#FFFFFF';
     ectx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+    if (backdropImageRef.current && effectiveBackdrop) {
+      ectx.drawImage(backdropImageRef.current, 0, 0, exportCanvas.width, exportCanvas.height);
+    }
     ectx.drawImage(canvas, 0, 0);
     const link = document.createElement('a');
     link.download = `whiteboard-page-${pageIndex + 1}.png`;
@@ -860,11 +921,13 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   };
 
   const handleSelectPage = (p: number) => {
-    setPageIndex(p);
+    const nextPage = Math.max(0, Math.min(pageCount - 1, Math.trunc(p)));
+    setPageIndex(nextPage);
     setSelectedId(null);
     setTextEditor(null);
     setConfirmClear(false);
-    onEmitPageChange?.(p);
+    onPageIndexChange?.(nextPage);
+    onEmitPageChange?.(nextPage);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1094,7 +1157,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             </span>
           </button>
 
-          {canDraw && (
+          {canDraw && allowImageBackdrop && (
             <label
               title={isFa ? 'گذاشتن عکس پس‌زمینه' : 'Place synced image'}
               className={`h-8 w-8 inline-flex items-center justify-center rounded-[8px] hover:bg-[#502D55]/10 dark:hover:bg-[#F6DBC0]/12 cursor-pointer ${
@@ -1112,7 +1175,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             </label>
           )}
 
-          {effectiveBackdrop && canDraw && (
+          {effectiveBackdrop && canDraw && allowImageBackdrop && (
             <button
               type="button"
               onClick={() => {
@@ -1162,76 +1225,82 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             </button>
           )}
 
-          {/* Multi-Page Switcher */}
-          <div className="flex items-center gap-1 border-s border-[var(--fv-border)] ps-2">
-            {Array.from({ length: pageCount }, (_, p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => handleSelectPage(p)}
-                className={`h-7 px-2 rounded-[7px] text-xs font-mono-tabular cursor-pointer transition-all ${
-                  pageIndex === p
-                    ? 'bg-[#935073] text-[#F8F4E9]'
-                    : 'vd-surface-input text-[var(--fv-muted)]'
-                }`}
-              >
-                {formatNumber(p + 1, locale)}
-              </button>
-            ))}
-            {canDraw && pageCount < 10 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = pageCount;
-                  setPageCount((c) => Math.min(10, c + 1));
-                  handleSelectPage(next);
+          {/* PDF documents use compact navigation; ordinary whiteboards keep page chips. */}
+          {pageCountOverride != null ? (
+            <div className="flex items-center gap-1.5 border-s border-[var(--fv-border)] ps-2">
+              <button type="button" disabled={!canNavigatePages || pageIndex <= 0} onClick={() => handleSelectPage(pageIndex - 1)} aria-label={isFa ? 'صفحه قبل' : 'Previous page'} className="h-8 w-8 rounded-[8px] vd-surface-input disabled:opacity-40 cursor-pointer">‹</button>
+              <span className="text-[11px] text-[var(--fv-muted)] whitespace-nowrap">{isFa ? 'صفحه' : 'Page'}</span>
+              <input
+                type="number"
+                disabled={!canNavigatePages}
+                min={1}
+                max={pageCount}
+                value={pageIndex + 1}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  if (Number.isFinite(next) && next >= 1 && next <= pageCount) handleSelectPage(next - 1);
                 }}
-                title={isFa ? 'صفحه جدید' : 'Add Page'}
-                className="h-7 w-7 rounded-[7px] vd-surface-input inline-flex items-center justify-center cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            )}
-            {typeof syncedPageIndex === 'number' && !canDraw && (
-              <button
-                type="button"
-                onClick={() => setFollowHostPage(!followHostPage)}
-                className={`h-7 px-2 rounded-[7px] text-[11px] cursor-pointer ${
-                  followHostPage
-                    ? 'bg-[#502D55]/15 dark:bg-[#F6DBC0]/20 text-[#502D55] dark:text-[#F6DBC0]'
-                    : 'text-[var(--fv-muted)]'
-                }`}
-              >
-                {followHostPage ? (isFa ? 'همراه مدرس' : 'Synced') : isFa ? 'آزاد' : 'Free'}
-              </button>
-            )}
-          </div>
+                className="w-14 h-8 text-center rounded-[8px] vd-surface-input text-xs font-mono-tabular"
+                aria-label={isFa ? 'شماره صفحه' : 'Page number'}
+              />
+              <span className="text-[11px] text-[var(--fv-muted)]">/ {formatNumber(pageCount, locale)}</span>
+              <button type="button" disabled={!canNavigatePages || pageIndex >= pageCount - 1} onClick={() => handleSelectPage(pageIndex + 1)} aria-label={isFa ? 'صفحه بعد' : 'Next page'} className="h-8 w-8 rounded-[8px] vd-surface-input disabled:opacity-40 cursor-pointer">›</button>
+              {typeof syncedPageIndex === 'number' && !canDraw && (
+                <button type="button" onClick={() => setFollowHostPage(!followHostPage)} className={`h-8 px-2 rounded-[8px] text-[11px] cursor-pointer ${followHostPage ? 'bg-[#502D55]/15 dark:bg-[#F6DBC0]/20 text-[#502D55] dark:text-[#F6DBC0]' : 'text-[var(--fv-muted)]'}`}>
+                  {followHostPage ? (isFa ? 'همراه مدرس' : 'Synced') : isFa ? 'آزاد' : 'Free'}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1 border-s border-[var(--fv-border)] ps-2">
+              {Array.from({ length: pageCount }, (_, p) => (
+                <button key={p} type="button" disabled={!canNavigatePages} onClick={() => handleSelectPage(p)} className={`h-7 px-2 rounded-[7px] text-xs font-mono-tabular cursor-pointer transition-all ${pageIndex === p ? 'bg-[#935073] text-[#F8F4E9]' : 'vd-surface-input text-[var(--fv-muted)]'}`}>
+                  {formatNumber(p + 1, locale)}
+                </button>
+              ))}
+              {canDraw && pageCount < 10 && (
+                <button type="button" disabled={!canNavigatePages} onClick={() => { const next = pageCount; setPageCount((count) => Math.min(10, count + 1)); handleSelectPage(next); }} title={isFa ? 'صفحه جدید' : 'Add Page'} className="h-7 w-7 rounded-[7px] vd-surface-input inline-flex items-center justify-center cursor-pointer">
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {typeof syncedPageIndex === 'number' && !canDraw && (
+                <button type="button" onClick={() => setFollowHostPage(!followHostPage)} className={`h-7 px-2 rounded-[7px] text-[11px] cursor-pointer ${followHostPage ? 'bg-[#502D55]/15 dark:bg-[#F6DBC0]/20 text-[#502D55] dark:text-[#F6DBC0]' : 'text-[var(--fv-muted)]'}`}>
+                  {followHostPage ? (isFa ? 'همراه مدرس' : 'Synced') : isFa ? 'آزاد' : 'Free'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Drawing Surface */}
-      <div className="relative flex-1 min-h-[340px] rounded-[20px] overflow-hidden border border-[var(--fv-border)] shadow-lg bg-white">
-        {effectiveBackdrop && (
-          <img
-            src={effectiveBackdrop}
-            alt="Whiteboard backdrop"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-contain pointer-events-none opacity-65"
+      <div ref={surfaceContainerRef} className="relative flex-1 min-h-[340px] rounded-[20px] overflow-hidden border border-[var(--fv-border)] shadow-lg bg-white flex items-center justify-center">
+        <div
+          className="relative overflow-hidden bg-white"
+          style={surfaceAspectRatio ? { width: `${surfaceSize.width}px`, height: `${surfaceSize.height}px`, maxWidth: '100%', maxHeight: '100%' } : { width: '100%', height: '100%' }}
+        >
+          {effectiveBackdrop && (
+            <img
+              ref={backdropImageRef}
+              src={effectiveBackdrop}
+              alt={documentAssetId ? 'PDF page' : 'Whiteboard backdrop'}
+              referrerPolicy="no-referrer"
+              draggable={false}
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              style={{ objectFit: surfaceAspectRatio ? 'fill' : 'contain', opacity: backdropOpacity }}
+            />
+          )}
+          <canvas
+            ref={canvasRef}
+            width={canvasWidth}
+            height={canvasHeight}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onDoubleClick={onDoubleClick}
+            className={`relative z-10 w-full h-full touch-none bg-transparent ${tool === 'select' ? 'cursor-default' : tool === 'text' ? 'cursor-text' : 'cursor-crosshair'}`}
           />
-        )}
-        <canvas
-          ref={canvasRef}
-          width={LOGICAL_W}
-          height={LOGICAL_H}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          onDoubleClick={onDoubleClick}
-          className={`relative z-10 w-full h-full touch-none bg-transparent ${
-            tool === 'select' ? 'cursor-default' : tool === 'text' ? 'cursor-text' : 'cursor-crosshair'
-          }`}
-        />
 
         {/* Inline Persian/English RTL-aware Floating Text Editor */}
         <AnimatePresence>
@@ -1323,11 +1392,12 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           )}
         </AnimatePresence>
 
-        {!canDraw && (
-          <div className="absolute bottom-3 start-3 z-20 px-3 py-1.5 rounded-[11px] bg-[#160A1A]/75 backdrop-blur-md text-[#F8F4E9] text-xs">
-            {isFa ? 'فقط مشاهده — برای نوشتن از مدرس اجازه بگیرید' : 'View-only mode'}
-          </div>
-        )}
+          {!canDraw && (
+            <div className="absolute bottom-3 start-3 z-20 px-3 py-1.5 rounded-[11px] bg-[#160A1A]/75 backdrop-blur-md text-[#F8F4E9] text-xs">
+              {isFa ? 'فقط مشاهده — برای نوشتن از مدرس اجازه بگیرید' : 'View-only mode'}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

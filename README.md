@@ -100,6 +100,15 @@ The repository ships with `railway.json` and `nixpacks.toml`, so a Railway servi
 
 Railway terminates TLS at its proxy; the Express server already trusts the proxy and sets HSTS when `NODE_ENV=production`.
 
+### Live PDF presentation and annotations
+
+- Presenters can upload multiple PDFs from the room Files panel (25 MB maximum per file). Drag-and-drop is supported; unsupported file types and oversized files are rejected before upload, and the server validates the file signature too.
+- A room-shared PDF can be started as a live presentation. The active document and page are stored on the session and synchronized to everyone in the room over the existing WebSocket connection.
+- PDF pages are rendered in each participant's browser with the pinned `pdfjs-dist` version. The annotation layer reuses the room whiteboard tools (pen, highlighter, shapes, text, eraser, undo and clear) and scales against a document-relative canvas so annotations stay aligned across different screen sizes.
+- Final annotation operations are persisted in PostgreSQL in `whiteboard_operations`, scoped by `document_asset_id` and `page_index`. A transaction-scoped advisory lock serializes operation sequence assignment when multiple people draw simultaneously. In-progress strokes and laser pointers are temporary live events; finished strokes and text remain after page changes or reconnects.
+- Only the host/moderator starts, closes or changes the shared presentation page. Participants with whiteboard permission can annotate; other participants see the shared annotations without editing controls.
+- Set `STORAGE_DIR=/data` and attach a persistent Railway Volume at `/data`. PDFs are stored in the file storage volume rather than PostgreSQL; PostgreSQL stores asset metadata, presentation state and annotation operations.
+
 ### Deployment notes
 
 - `tsx` is a production dependency because the server runs TypeScript directly (`npm run start`).

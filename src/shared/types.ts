@@ -180,6 +180,8 @@ export interface SessionRecord {
   enabledTools: Record<string, boolean>;
   status: 'active' | 'closed';
   aiConsentEnabled: boolean;
+  activeDocumentAssetId?: string | null;
+  activeDocumentPage?: number;
   startedAt: string;
   endedAt: string | null;
   scheduledFor?: string | null;
@@ -275,6 +277,7 @@ export interface RoomParticipant {
 
 export interface WhiteboardOp {
   id?: string;
+  documentAssetId?: string | null;
   pageIndex: number;
   seq: number;
   objectId: string;
@@ -284,6 +287,7 @@ export interface WhiteboardOp {
 }
 
 export interface WhiteboardLaserState {
+  documentAssetId?: string | null;
   authorKey: string;
   displayName: string;
   pageIndex: number;
@@ -293,6 +297,7 @@ export interface WhiteboardLaserState {
 }
 
 export interface WhiteboardDraftState {
+  documentAssetId?: string | null;
   authorKey: string;
   pageIndex: number;
   objectId: string;
