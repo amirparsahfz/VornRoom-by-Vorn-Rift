@@ -20,6 +20,7 @@ import {
   Moon,
   PenTool,
   Radio,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   Smile,
@@ -50,6 +51,7 @@ import {
   type WebRtcEngineDiagnostics,
   WebRtcRoomEngine,
 } from '../lib/webrtcManager.ts';
+import { isPlatformAdminRole } from '../shared/capabilities.ts';
 import { COPY, formatDuration, formatNumber } from '../shared/i18n.ts';
 import type {
   BreakoutRoomItem,
@@ -226,7 +228,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const [selectedSpeakerId, setSelectedSpeakerId] = useState('');
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
-  const [netQuality, setNetQuality] = useState<{ downKbps: number | null; rttMs: number | null; lossPct: number | null } | null>(null);
   const [speakingKey, setSpeakingKey] = useState<string | null>(null);
   const [deviceWarning, setDeviceWarning] = useState('');
   const [audioOnly, setAudioOnly] = useState(false);
@@ -259,6 +260,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   // UI & controls
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'reconnecting' | 'disconnected'>('disconnected');
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [showDeviceSettings, setShowDeviceSettings] = useState(false);
+  const canViewDiagnostics = Boolean(
+    profile && !isGuest && isPlatformAdminRole(profile.platformRole, profile.isSuperAdmin),
+  );
+  const canViewDiagnosticsRef = useRef(canViewDiagnostics);
+  canViewDiagnosticsRef.current = canViewDiagnostics;
   const [stageTab, setStageTab] = useState<StageTab>('video');
   const [layoutMode, setLayoutMode] = useState<'speaker' | 'grid'>('grid');
   const [sidePanel, setSidePanel] = useState<SidePanel>('participants');
@@ -892,11 +899,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           setWebrtcDiagnostics(snapshot);
         },
         onRecoveryExhausted: () => {
-          setRoomNotice(
-            isFaRef.current
-              ? 'ارتباط صوتی/تصویری با یکی از شرکت‌کنندگان برقرار نشد. وضعیت TURN و شبکه را در عیب‌یابی بررسی کنید.'
-              : 'Media connection to a participant failed after retries. Open Diagnostics to verify TURN/network.',
-          );
+          console.warn('[LiveRoom] Peer media connection recovery exhausted after retries.');
+          if (canViewDiagnosticsRef.current) {
+            setRoomNotice(
+              isFaRef.current
+                ? 'ارتباط صوتی/تصویری با یکی از شرکت‌کنندگان برقرار نشد. وضعیت TURN و شبکه را در عیب‌یابی بررسی کنید.'
+                : 'Media connection to a participant failed after retries. Open Diagnostics to verify TURN/network.',
+            );
+          }
         },
         onRefreshIceServers: async () => {
           const fetcher = roomFetchRef.current;
@@ -1457,11 +1467,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       const diag = await engine.collectDiagnostics();
       if (cancelled) return;
 
-      setNetQuality({
-        downKbps: diag.totalDownKbps,
-        rttMs: diag.avgRttMs,
-        lossPct: diag.maxLossPct,
-      });
       setSpeakingKey(diag.speakingKey);
 
       let target = targetVideoKbpsRef.current;
@@ -2661,27 +2666,40 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             </span>
           </Button>
 
-          <Button
-            variant="secondary"
-            size="xs"
-            title={isFa ? 'وضعیت اتصال' : 'Network Diagnostics'}
-            leftIcon={
-              wsStatus === 'connected' ? (
-                <Wifi className="w-3.5 h-3.5 text-[var(--vr-success)]" />
-              ) : (
-                <WifiOff className="w-3.5 h-3.5 text-[var(--vr-warning)]" />
-              )
-            }
-            onClick={() => {
-              const next = !showDiagnostics;
-              if (next) void getRtcEngine().collectDiagnostics();
-              setShowDiagnostics(next);
-            }}
-          >
-            <span className="hidden md:inline">
-              {wsStatus === 'connected' ? (isFa ? 'متصل' : 'Connected') : isFa ? 'در حال اتصال…' : 'Reconnecting'}
-            </span>
-          </Button>
+          {canViewDiagnostics ? (
+            <Button
+              variant="secondary"
+              size="xs"
+              title={isFa ? 'وضعیت اتصال' : 'Network Diagnostics'}
+              leftIcon={
+                wsStatus === 'connected' ? (
+                  <Wifi className="w-3.5 h-3.5 text-[var(--vr-success)]" />
+                ) : (
+                  <WifiOff className="w-3.5 h-3.5 text-[var(--vr-warning)]" />
+                )
+              }
+              onClick={() => {
+                const next = !showDiagnostics;
+                if (next) void getRtcEngine().collectDiagnostics();
+                setShowDiagnostics(next);
+              }}
+            >
+              <span className="hidden md:inline">
+                {wsStatus === 'connected' ? (isFa ? 'متصل' : 'Connected') : isFa ? 'در حال اتصال…' : 'Reconnecting'}
+              </span>
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="xs"
+              iconOnly
+              aria-label={isFa ? 'تنظیمات صدا و تصویر' : 'Audio & Video Settings'}
+              title={isFa ? 'تنظیمات صدا و تصویر' : 'Audio & Video Settings'}
+              onClick={() => setShowDeviceSettings(true)}
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </Button>
+          )}
 
           <Button
             variant="secondary"
@@ -2720,36 +2738,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           )}
         </div>
       </header>
-
-      {/* Quick Network Strip (when Diagnostics modal is closed) */}
-      {netQuality && !showDiagnostics && (iceDiagnostics?.hasTurn === false || wsStatus !== 'connected') && (
-        <div className="relative z-10 px-4 sm:px-5 py-1.5 bg-[var(--vr-surface-subtle)] border-b border-[var(--vr-border)] text-xs flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3 text-[var(--vr-muted)]">
-            {wsStatus !== 'connected' && (
-              <span className="text-[var(--vr-warning)] font-medium">
-                WebSocket: {wsStatus}
-              </span>
-            )}
-            {iceDiagnostics && !iceDiagnostics.hasTurn && (
-              <span>
-                {isFa
-                  ? 'سرور TURN فعال نیست (در برخی شبکه‌های محدود ممکن است نیاز به TURN باشد).'
-                  : 'STUN-only mode (TURN relay not configured).'}
-              </span>
-            )}
-          </div>
-          <Button
-            variant="secondary"
-            size="xs"
-            onClick={() => {
-              void getRtcEngine().collectDiagnostics();
-              setShowDiagnostics(true);
-            }}
-          >
-            {isFa ? 'جزئیات عیب‌یابی' : 'Diagnostics'}
-          </Button>
-        </div>
-      )}
 
       {/* Room Status / Breakout / Notice Banner */}
       {(activeRecording || session?.aiConsentEnabled || myBreakout || breakoutBanner || roomNotice) && (
@@ -3515,54 +3503,123 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         busy={endingSession}
       />
 
-      {/* Connection Diagnostics & In-Room Device Controls Modal */}
-      <ConnectionDiagnosticsPanel
-        open={showDiagnostics}
-        onClose={() => setShowDiagnostics(false)}
-        locale={locale}
-        isHostOrMod={isHostOrMod}
-        myKey={me?.participantKey ?? ''}
-        myBreakoutRoomId={me?.breakoutRoomId ?? null}
-        wsStatus={wsStatus}
-        audioOnly={audioOnly}
-        micEnabled={micEnabled}
-        camEnabled={camEnabled}
-        localAudioTrackState={
-          localStreamRef.current?.getAudioTracks()[0]?.readyState === 'live'
-            ? 'live'
-            : localStreamRef.current?.getAudioTracks()[0]
-              ? 'ended'
-              : 'none'
-        }
-        localAudioTrackEnabled={localStreamRef.current?.getAudioTracks()[0]?.enabled ?? null}
-        localVideoTrackState={
-          localStreamRef.current?.getVideoTracks()[0]?.readyState === 'live'
-            ? 'live'
-            : localStreamRef.current?.getVideoTracks()[0]
-              ? 'ended'
-              : 'none'
-        }
-        localVideoTrackEnabled={localStreamRef.current?.getVideoTracks()[0]?.enabled ?? null}
-        deviceWarning={deviceWarning}
-        audioPlaybackBlocked={audioPlaybackBlocked}
-        onResumeAudio={() => void resumeRemoteAudio()}
-        iceDiagnostics={iceDiagnostics}
-        signalingStatus={signalingStatus}
-        webrtcDiagnostics={webrtcDiagnostics}
-        remoteAudioTelemetry={remoteAudioTelemetry}
-        remoteVideoTelemetry={remoteVideoTelemetry}
-        participants={joinedParticipants}
-        audioInputs={audioInputs}
-        videoInputs={videoInputs}
-        audioOutputs={audioOutputs}
-        selectedMicId={selectedMicId}
-        onSelectMicId={(id) => void switchAudioDeviceInRoom(id)}
-        selectedCamId={selectedCamId}
-        onSelectCamId={(id) => void switchVideoDeviceInRoom(id)}
-        selectedSpeakerId={selectedSpeakerId}
-        onSelectSpeakerId={(id) => setSelectedSpeakerId(id)}
-        onRefreshDiagnostics={() => getRtcEngine().collectDiagnostics()}
-      />
+      {/* Connection Diagnostics & Export Modal (Authorized Super Admins only) */}
+      {canViewDiagnostics && (
+        <ConnectionDiagnosticsPanel
+          open={showDiagnostics}
+          onClose={() => setShowDiagnostics(false)}
+          locale={locale}
+          isHostOrMod={isHostOrMod}
+          myKey={me?.participantKey ?? ''}
+          myBreakoutRoomId={me?.breakoutRoomId ?? null}
+          wsStatus={wsStatus}
+          audioOnly={audioOnly}
+          micEnabled={micEnabled}
+          camEnabled={camEnabled}
+          localAudioTrackState={
+            localStreamRef.current?.getAudioTracks()[0]?.readyState === 'live'
+              ? 'live'
+              : localStreamRef.current?.getAudioTracks()[0]
+                ? 'ended'
+                : 'none'
+          }
+          localAudioTrackEnabled={localStreamRef.current?.getAudioTracks()[0]?.enabled ?? null}
+          localVideoTrackState={
+            localStreamRef.current?.getVideoTracks()[0]?.readyState === 'live'
+              ? 'live'
+              : localStreamRef.current?.getVideoTracks()[0]
+                ? 'ended'
+                : 'none'
+          }
+          localVideoTrackEnabled={localStreamRef.current?.getVideoTracks()[0]?.enabled ?? null}
+          deviceWarning={deviceWarning}
+          audioPlaybackBlocked={audioPlaybackBlocked}
+          onResumeAudio={() => void resumeRemoteAudio()}
+          iceDiagnostics={iceDiagnostics}
+          signalingStatus={signalingStatus}
+          webrtcDiagnostics={webrtcDiagnostics}
+          remoteAudioTelemetry={remoteAudioTelemetry}
+          remoteVideoTelemetry={remoteVideoTelemetry}
+          participants={joinedParticipants}
+          audioInputs={audioInputs}
+          videoInputs={videoInputs}
+          audioOutputs={audioOutputs}
+          selectedMicId={selectedMicId}
+          onSelectMicId={(id) => void switchAudioDeviceInRoom(id)}
+          selectedCamId={selectedCamId}
+          onSelectCamId={(id) => void switchVideoDeviceInRoom(id)}
+          selectedSpeakerId={selectedSpeakerId}
+          onSelectSpeakerId={(id) => setSelectedSpeakerId(id)}
+          onRefreshDiagnostics={() => getRtcEngine().collectDiagnostics()}
+        />
+      )}
+
+      {/* Non-Diagnostic In-Room Audio & Video Device Settings Modal */}
+      {!canViewDiagnostics && (
+        <Modal
+          open={showDeviceSettings}
+          onClose={() => setShowDeviceSettings(false)}
+          title={isFa ? 'تنظیمات صدا و تصویر' : 'Audio & Video Settings'}
+          size="sm"
+        >
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs text-[var(--vr-muted)] mb-1">
+                {isFa ? 'میکروفون' : 'Microphone'}
+              </label>
+              <Select
+                aria-label="In-room Microphone"
+                selectSize="sm"
+                value={selectedMicId}
+                onChange={(e) => void switchAudioDeviceInRoom(e.target.value)}
+              >
+                <option value="">{isFa ? 'میکروفون پیش‌فرض' : 'Default Mic'}</option>
+                {audioInputs.map((d, i) => (
+                  <option key={d.deviceId || i} value={d.deviceId}>
+                    {d.label || `Mic ${i + 1}`}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--vr-muted)] mb-1">
+                {isFa ? 'دوربین' : 'Camera'}
+              </label>
+              <Select
+                aria-label="In-room Camera"
+                selectSize="sm"
+                value={selectedCamId}
+                onChange={(e) => void switchVideoDeviceInRoom(e.target.value)}
+              >
+                <option value="">{isFa ? 'دوربین پیش‌فرض' : 'Default Camera'}</option>
+                {videoInputs.map((d, i) => (
+                  <option key={d.deviceId || i} value={d.deviceId}>
+                    {d.label || `Camera ${i + 1}`}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--vr-muted)] mb-1">
+                {isFa ? 'بلندگو / خروجی صدا' : 'Speaker Output'}
+              </label>
+              <Select
+                aria-label="In-room Speaker"
+                selectSize="sm"
+                value={selectedSpeakerId}
+                onChange={(e) => setSelectedSpeakerId(e.target.value)}
+              >
+                <option value="">{isFa ? 'بلندگوی پیش‌فرض' : 'Default Speaker'}</option>
+                {audioOutputs.map((d, i) => (
+                  <option key={d.deviceId || i} value={d.deviceId}>
+                    {d.label || `Speaker ${i + 1}`}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Audio Autoplay Resume Prompt */}
       {audioPlaybackBlocked && (
