@@ -12,6 +12,7 @@ import {
   whiteboardOperations,
 } from '../db/schema.ts';
 import { verifyRoomToken, type RoomTokenPayload } from './security.ts';
+import { signalingBus, type BusEnvelope, type SignalingBusStatus } from './signalingBus.ts';
 import type { PdfFitMode, PresenterDocumentView } from '../shared/types.ts';
 
 interface LiveClient {
@@ -23,9 +24,105 @@ interface LiveClient {
   lastMsgAt: number;
 }
 
+interface RemotePresenceEntry {
+  isOnline: boolean;
+  audioEnabled: boolean;
+  videoEnabled: boolean;
+  screenSharing: boolean;
+  updatedAt: number;
+}
+
+const PRESENCE_TTL_MS = 90_000;
 const roomClients = new Map<string, Map<string, LiveClient>>();
+const remotePresence = new Map<string, Map<string, RemotePresenceEntry>>();
 const roomPresentationViews = new Map<string, PresenterDocumentView | null>();
 const roomViewPersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function resolveParticipantKey(row: { id: string; userId: number | null; guestId: string | null }): string {
+  return row.userId ? `u_${row.userId}` : row.guestId || row.id;
+}
+
+function sendLocalRoomBroadcast(sessionId: string, event: string, payload: unknown, excludeKey?: string) {
+  const peers = roomClients.get(sessionId);
+  if (!peers) return;
+  const serialized = JSON.stringify({ event, payload });
+  for (const [key, client] of peers.entries()) {
+    if (excludeKey && key === excludeKey) continue;
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(serialized);
+    }
+  }
+}
+
+function sendLocalParticipant(sessionId: string, participantKey: string, event: string, payload: unknown): boolean {
+  const client = roomClients.get(sessionId)?.get(participantKey);
+  if (client && client.ws.readyState === WebSocket.OPEN) {
+    client.ws.send(JSON.stringify({ event, payload }));
+    return true;
+  }
+  return false;
+}
+
+signalingBus.onRemoteEnvelope((env: BusEnvelope) => {
+  if (env.type === 'room_broadcast' && env.event) {
+    if (env.event === 'room:closed') {
+      closeAllRoomSocketsLocal(env.sessionId);
+      return;
+    }
+    if (env.event === 'presence:update' && env.payload && typeof env.payload === 'object') {
+      const p = env.payload as Record<string, unknown>;
+      const mediaStates = (p['mediaStates'] || {}) as Record<string, RemotePresenceEntry>;
+      let roomRemote = remotePresence.get(env.sessionId);
+      if (!roomRemote) {
+        roomRemote = new Map();
+        remotePresence.set(env.sessionId, roomRemote);
+      }
+      const now = Date.now();
+      for (const [key, state] of Object.entries(mediaStates)) {
+        if (roomClients.get(env.sessionId)?.has(key)) continue;
+        if (state?.isOnline) {
+          roomRemote.set(key, { ...state, updatedAt: now });
+        } else {
+          roomRemote.delete(key);
+        }
+      }
+      sendLocalRoomBroadcast(env.sessionId, 'presence:update', {
+        participantKey: p['participantKey'],
+        mediaStates: getOnlineMediaStates(env.sessionId),
+      }, env.excludeKey);
+      return;
+    }
+    sendLocalRoomBroadcast(env.sessionId, env.event, env.payload, env.excludeKey);
+    return;
+  }
+
+  if (env.type === 'target_event' && env.targetKey && env.event) {
+    if (env.event === 'room:kicked') {
+      disconnectParticipantLocal(
+        env.sessionId,
+        env.targetKey,
+        String((env.payload as Record<string, unknown> | undefined)?.['reason'] || 'Removed by host'),
+      );
+      return;
+    }
+    sendLocalParticipant(env.sessionId, env.targetKey, env.event, env.payload);
+    return;
+  }
+
+  if (env.type === 'presence_sync' && env.participantKey && env.mediaState) {
+    let roomRemote = remotePresence.get(env.sessionId);
+    if (!roomRemote) {
+      roomRemote = new Map();
+      remotePresence.set(env.sessionId, roomRemote);
+    }
+    roomRemote.set(env.participantKey, env.mediaState);
+    return;
+  }
+
+  if (env.type === 'presence_remove' && env.participantKey) {
+    remotePresence.get(env.sessionId)?.delete(env.participantKey);
+  }
+});
 
 function clampFinite(value: unknown, min: number, max: number, fallback: number): number {
   const num = Number(value);
@@ -104,25 +201,29 @@ function scheduleViewPersist(sessionId: string, view: PresenterDocumentView) {
 }
 
 export function broadcastToRoom(sessionId: string, event: string, payload: unknown, excludeKey?: string) {
-  const peers = roomClients.get(sessionId);
-  if (!peers) return;
-  const serialized = JSON.stringify({ event, payload });
-  for (const [key, client] of peers.entries()) {
-    if (excludeKey && key === excludeKey) continue;
-    if (client.ws.readyState === WebSocket.OPEN) {
-      client.ws.send(serialized);
-    }
-  }
+  sendLocalRoomBroadcast(sessionId, event, payload, excludeKey);
+  signalingBus.publish({
+    type: 'room_broadcast',
+    sessionId,
+    event,
+    payload,
+    excludeKey,
+  });
 }
 
-export function sendToParticipant(sessionId: string, participantKey: string, event: string, payload: unknown) {
-  const client = roomClients.get(sessionId)?.get(participantKey);
-  if (client && client.ws.readyState === WebSocket.OPEN) {
-    client.ws.send(JSON.stringify({ event, payload }));
-  }
+export function sendToParticipant(sessionId: string, participantKey: string, event: string, payload: unknown): boolean {
+  const deliveredLocally = sendLocalParticipant(sessionId, participantKey, event, payload);
+  if (deliveredLocally) return true;
+  return signalingBus.publish({
+    type: 'target_event',
+    sessionId,
+    targetKey: participantKey,
+    event,
+    payload,
+  });
 }
 
-export function disconnectParticipant(sessionId: string, participantKey: string, reason: string) {
+function disconnectParticipantLocal(sessionId: string, participantKey: string, reason: string) {
   const peers = roomClients.get(sessionId);
   const client = peers?.get(participantKey);
   if (!client) return;
@@ -133,31 +234,74 @@ export function disconnectParticipant(sessionId: string, participantKey: string,
   peers?.delete(participantKey);
 }
 
-export function closeAllRoomSockets(sessionId: string) {
+export function disconnectParticipant(sessionId: string, participantKey: string, reason: string) {
+  disconnectParticipantLocal(sessionId, participantKey, reason);
+  remotePresence.get(sessionId)?.delete(participantKey);
+  signalingBus.publish({
+    type: 'target_event',
+    sessionId,
+    targetKey: participantKey,
+    event: 'room:kicked',
+    payload: { reason },
+  });
+}
+
+function closeAllRoomSocketsLocal(sessionId: string) {
   const peers = roomClients.get(sessionId);
-  if (!peers) return;
-  for (const client of peers.values()) {
-    if (client.ws.readyState === WebSocket.OPEN) {
-      client.ws.send(JSON.stringify({ event: 'room:closed', payload: { sessionId } }));
-      client.ws.close(4000, 'Session ended');
+  if (peers) {
+    for (const client of peers.values()) {
+      if (client.ws.readyState === WebSocket.OPEN) {
+        client.ws.send(JSON.stringify({ event: 'room:closed', payload: { sessionId } }));
+        client.ws.close(4000, 'Session ended');
+      }
     }
+    roomClients.delete(sessionId);
   }
-  roomClients.delete(sessionId);
+  remotePresence.delete(sessionId);
   clearPendingViewPersist(sessionId);
   roomPresentationViews.delete(sessionId);
 }
 
+export function closeAllRoomSockets(sessionId: string) {
+  closeAllRoomSocketsLocal(sessionId);
+  signalingBus.publish({
+    type: 'room_broadcast',
+    sessionId,
+    event: 'room:closed',
+    payload: { sessionId },
+  });
+}
+
 export function getOnlineMediaStates(sessionId: string) {
-  const peers = roomClients.get(sessionId);
   const map: Record<string, { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }> = {};
-  if (!peers) return map;
-  for (const [key, client] of peers.entries()) {
-    map[key] = {
-      isOnline: client.ws.readyState === WebSocket.OPEN,
-      audioEnabled: client.audioEnabled,
-      videoEnabled: client.videoEnabled,
-      screenSharing: client.screenSharing,
-    };
+  const now = Date.now();
+  const roomRemote = remotePresence.get(sessionId);
+  if (roomRemote) {
+    for (const [key, entry] of roomRemote.entries()) {
+      if (now - entry.updatedAt > PRESENCE_TTL_MS) {
+        roomRemote.delete(key);
+        continue;
+      }
+      if (entry.isOnline) {
+        map[key] = {
+          isOnline: true,
+          audioEnabled: entry.audioEnabled,
+          videoEnabled: entry.videoEnabled,
+          screenSharing: entry.screenSharing,
+        };
+      }
+    }
+  }
+  const peers = roomClients.get(sessionId);
+  if (peers) {
+    for (const [key, client] of peers.entries()) {
+      map[key] = {
+        isOnline: client.ws.readyState === WebSocket.OPEN,
+        audioEnabled: client.audioEnabled,
+        videoEnabled: client.videoEnabled,
+        screenSharing: client.screenSharing,
+      };
+    }
   }
   return map;
 }
@@ -188,6 +332,10 @@ export function getOnlineRoomStats(): {
   };
 }
 
+export function getSignalingArchitectureStatus(): SignalingBusStatus {
+  return signalingBus.getStatus();
+}
+
 export function attachWebSocketGateway(server: HttpServer) {
   const wss = new WebSocketServer({
     server,
@@ -202,8 +350,17 @@ export function attachWebSocketGateway(server: HttpServer) {
       try {
         const originHost = new URL(origin).host.toLowerCase();
         const reqHost = String(info.req.headers.host || '').toLowerCase();
+        const forwardedHost = String(info.req.headers['x-forwarded-host'] || '')
+          .split(',')[0]
+          .trim()
+          .toLowerCase();
         const appUrl = process.env['APP_URL'] ? new URL(process.env['APP_URL']).host.toLowerCase() : '';
-        if (originHost === reqHost || (appUrl && originHost === appUrl) || originHost.startsWith('localhost:')) {
+        if (
+          originHost === reqHost ||
+          (forwardedHost && originHost === forwardedHost) ||
+          (appUrl && originHost === appUrl) ||
+          originHost.startsWith('localhost:')
+        ) {
           done(true);
           return;
         }
@@ -303,6 +460,19 @@ export function attachWebSocketGateway(server: HttpServer) {
         lastMsgAt: 0,
       };
       peers.set(tokenPayload.participantKey, client);
+      remotePresence.get(tokenPayload.sessionId)?.delete(tokenPayload.participantKey);
+      signalingBus.publish({
+        type: 'presence_sync',
+        sessionId: tokenPayload.sessionId,
+        participantKey: tokenPayload.participantKey,
+        mediaState: {
+          isOnline: true,
+          audioEnabled: false,
+          videoEnabled: false,
+          screenSharing: false,
+          updatedAt: Date.now(),
+        },
+      });
 
       // Ensure open attendance segment exists without duplicating active open segment
       if (participantRow.status === 'joined') {
@@ -331,7 +501,12 @@ export function attachWebSocketGateway(server: HttpServer) {
 
       // Tell everyone else a fresh socket (new tab, reconnect, new device) just arrived: any
       // WebRTC connection they hold to this key belongs to the old page and must be rebuilt.
-      broadcastToRoom(tokenPayload.sessionId, 'peer:joined', { participantKey: tokenPayload.participantKey }, tokenPayload.participantKey);
+      broadcastToRoom(
+        tokenPayload.sessionId,
+        'peer:joined',
+        { participantKey: tokenPayload.participantKey },
+        tokenPayload.participantKey,
+      );
 
       broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
         participantKey: tokenPayload.participantKey,
@@ -342,7 +517,7 @@ export function attachWebSocketGateway(server: HttpServer) {
       if (currentPresentationView) {
         roomPresentationViews.set(tokenPayload.sessionId, currentPresentationView);
       }
-      sendToParticipant(tokenPayload.sessionId, tokenPayload.participantKey, 'presentation:state', {
+      sendLocalParticipant(tokenPayload.sessionId, tokenPayload.participantKey, 'presentation:state', {
         assetId: currentPresentationView?.assetId ?? null,
         pageIndex: currentPresentationView?.pageIndex ?? 0,
         view: currentPresentationView,
@@ -357,6 +532,18 @@ export function attachWebSocketGateway(server: HttpServer) {
             client.audioEnabled = Boolean(payload['audioEnabled']);
             client.videoEnabled = Boolean(payload['videoEnabled']);
             client.screenSharing = Boolean(payload['screenSharing']);
+            signalingBus.publish({
+              type: 'presence_sync',
+              sessionId: tokenPayload.sessionId,
+              participantKey: tokenPayload.participantKey,
+              mediaState: {
+                isOnline: true,
+                audioEnabled: client.audioEnabled,
+                videoEnabled: client.videoEnabled,
+                screenSharing: client.screenSharing,
+                updatedAt: Date.now(),
+              },
+            });
             broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
               participantKey: tokenPayload.participantKey,
               mediaStates: getOnlineMediaStates(tokenPayload.sessionId),
@@ -366,27 +553,38 @@ export function attachWebSocketGateway(server: HttpServer) {
 
           if (msg.event === 'webrtc:signal') {
             const targetKey = String(payload['targetKey'] || '');
-            const peersMap = roomClients.get(tokenPayload.sessionId);
-            const targetClient = peersMap?.get(targetKey);
-            if (!targetKey || targetKey === tokenPayload.participantKey || !targetClient) return;
+            const signalId = typeof payload['signalId'] === 'string' ? payload['signalId'].slice(0, 80) : undefined;
+            if (!targetKey || targetKey === tokenPayload.participantKey) return;
+
+            const onlineStates = getOnlineMediaStates(tokenPayload.sessionId);
+            const targetOnline = Boolean(onlineStates[targetKey]?.isOnline);
+            if (!targetOnline) {
+              if (signalId) {
+                sendLocalParticipant(tokenPayload.sessionId, tokenPayload.participantKey, 'webrtc:signal_rejected', {
+                  targetKey,
+                  signalId,
+                  reason: 'peer_offline',
+                });
+              }
+              return;
+            }
 
             // Room tokens authorize the session, not every private breakout group.
-            // Re-check current assignments so moving a participant immediately cuts
-            // their media route to the previous group.
-            const [senderRow, targetRow] = await Promise.all([
-              db
-                .select({ breakoutRoomId: sessionParticipants.breakoutRoomId, status: sessionParticipants.status })
-                .from(sessionParticipants)
-                .where(eq(sessionParticipants.id, tokenPayload.participantId))
-                .limit(1),
-              db
-                .select({ breakoutRoomId: sessionParticipants.breakoutRoomId, status: sessionParticipants.status })
-                .from(sessionParticipants)
-                .where(eq(sessionParticipants.id, targetClient.token.participantId))
-                .limit(1),
-            ]);
-            const sender = senderRow[0];
-            const target = targetRow[0];
+            // Re-check current assignments in the DB so moving a participant immediately cuts
+            // their media route to the previous group (works across single or multi-instance).
+            const roomParticipants = await db
+              .select({
+                id: sessionParticipants.id,
+                userId: sessionParticipants.userId,
+                guestId: sessionParticipants.guestId,
+                breakoutRoomId: sessionParticipants.breakoutRoomId,
+                status: sessionParticipants.status,
+              })
+              .from(sessionParticipants)
+              .where(eq(sessionParticipants.sessionId, tokenPayload.sessionId));
+
+            const sender = roomParticipants.find((r) => r.id === tokenPayload.participantId);
+            const target = roomParticipants.find((r) => resolveParticipantKey(r) === targetKey);
             if (
               !sender ||
               !target ||
@@ -394,13 +592,29 @@ export function attachWebSocketGateway(server: HttpServer) {
               target.status !== 'joined' ||
               (sender.breakoutRoomId ?? null) !== (target.breakoutRoomId ?? null)
             ) {
+              if (signalId) {
+                sendLocalParticipant(tokenPayload.sessionId, tokenPayload.participantKey, 'webrtc:signal_rejected', {
+                  targetKey,
+                  signalId,
+                  reason: 'breakout_mismatch',
+                });
+              }
               return;
             }
 
-            sendToParticipant(tokenPayload.sessionId, targetKey, 'webrtc:signal', {
+            const delivered = sendToParticipant(tokenPayload.sessionId, targetKey, 'webrtc:signal', {
               fromKey: tokenPayload.participantKey,
               signal: payload['signal'],
+              ...(signalId ? { signalId } : {}),
             });
+            if (signalId) {
+              sendLocalParticipant(
+                tokenPayload.sessionId,
+                tokenPayload.participantKey,
+                delivered ? 'webrtc:signal_ack' : 'webrtc:signal_rejected',
+                delivered ? { targetKey, signalId } : { targetKey, signalId, reason: 'peer_offline' },
+              );
+            }
             return;
           }
 
@@ -785,6 +999,11 @@ export function attachWebSocketGateway(server: HttpServer) {
         const activePeers = roomClients.get(tokenPayload.sessionId);
         if (activePeers?.get(tokenPayload.participantKey)?.ws === ws) {
           activePeers.delete(tokenPayload.participantKey);
+          signalingBus.publish({
+            type: 'presence_remove',
+            sessionId: tokenPayload.sessionId,
+            participantKey: tokenPayload.participantKey,
+          });
           try {
             await db
               .update(attendanceSegments)
@@ -799,6 +1018,12 @@ export function attachWebSocketGateway(server: HttpServer) {
           } catch (err) {
             console.error('Failed to close attendance segment on WS disconnect:', err);
           }
+          broadcastToRoom(
+            tokenPayload.sessionId,
+            'peer:left',
+            { participantKey: tokenPayload.participantKey },
+            tokenPayload.participantKey,
+          );
           broadcastToRoom(tokenPayload.sessionId, 'presence:update', {
             participantKey: tokenPayload.participantKey,
             mediaStates: getOnlineMediaStates(tokenPayload.sessionId),

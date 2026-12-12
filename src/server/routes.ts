@@ -46,7 +46,7 @@ import { optionalAuth, requireAuth, requireNonGuest, type AuthRequest } from '..
 import { CAPABILITIES, isPlatformAdminRole, ROOM_TOOL_REGISTRY, type SessionTemplate } from '../shared/capabilities.ts';
 import { registerAdminRoutes } from './adminRoutes.ts';
 import { registerAuthRoutes, serializeClientUser } from './authRoutes.ts';
-import { getIceServers } from './ice.ts';
+import { getIceConfiguration, getServerTurnDiagnostics } from './ice.ts';
 import { analyzeSessionWithGemini, transcribeAudioWithGemini } from './gemini.ts';
 import { createOrganizationWithDefaults, ensureBaselinePlans, ensurePlatformSettings, syncFirebaseUser } from './seed.ts';
 import {
@@ -82,6 +82,7 @@ import {
   disconnectParticipant,
   getOnlineMediaStates,
   getRoomPresentationView,
+  getSignalingArchitectureStatus,
   sendToParticipant,
 } from './ws.ts';
 
@@ -384,21 +385,44 @@ export function registerRoutes(app: Express) {
 
   // Liveness probe: no database dependency, safe for Railway health checks.
   app.get('/api/health/live', (_req, res) => {
-    res.json({ ok: true, service: 'vornroom', uptimeSeconds: Math.round(process.uptime()) });
+    const sig = getSignalingArchitectureStatus();
+    const turn = getServerTurnDiagnostics();
+    res.json({
+      ok: true,
+      service: 'vornroom',
+      uptimeSeconds: Math.round(process.uptime()),
+      signaling: sig,
+      turn: { hasTurn: turn.hasTurn, mode: turn.mode },
+    });
   });
 
   // Readiness probe for Railway / Kubernetes / Uptime monitors
   app.get('/api/health', async (_req, res) => {
+    const sig = getSignalingArchitectureStatus();
+    const turn = getServerTurnDiagnostics();
     try {
       if (!isPostgresConfigured) {
-        res.status(503).json({ ok: false, service: 'vornroom', db: 'not_configured' });
+        res.status(503).json({
+          ok: false,
+          service: 'vornroom',
+          db: 'not_configured',
+          signaling: sig,
+          turn: { hasTurn: turn.hasTurn, mode: turn.mode },
+        });
         return;
       }
       await dbPool.query('SELECT 1');
-      res.json({ ok: true, service: 'vornroom', db: 'connected', timestamp: new Date().toISOString() });
+      res.json({
+        ok: true,
+        service: 'vornroom',
+        db: 'connected',
+        signaling: sig,
+        turn: { hasTurn: turn.hasTurn, mode: turn.mode },
+        timestamp: new Date().toISOString(),
+      });
     } catch (error) {
       console.error('Healthcheck DB failure:', error);
-      res.status(503).json({ ok: false, service: 'vornroom', db: 'error' });
+      res.status(503).json({ ok: false, service: 'vornroom', db: 'error', signaling: sig });
     }
   });
 
@@ -1961,7 +1985,12 @@ export function registerRoutes(app: Express) {
   // ICE (STUN/TURN) servers for WebRTC. TURN credentials are only given to authenticated room members.
   app.get('/api/rooms/:sessionId/ice-servers', requireRoomToken, (req: RoomAuthedRequest, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ iceServers: getIceServers(req.roomUser!.participantKey) });
+    const config = getIceConfiguration(req.roomUser!.participantKey);
+    res.json({
+      iceServers: config.iceServers,
+      diagnostics: config.diagnostics,
+      signaling: getSignalingArchitectureStatus(),
+    });
   });
 
   // Live Room Full Snapshot
@@ -2634,6 +2663,7 @@ export function registerRoutes(app: Express) {
       }
 
       broadcastToRoom(roomUser.sessionId, 'breakouts:changed', {});
+      broadcastToRoom(roomUser.sessionId, 'breakout:sync', { action: 'created' });
       broadcastToRoom(roomUser.sessionId, 'participants:changed', {});
       res.status(201).json({ breakouts: created });
     } catch (error) {
@@ -2662,10 +2692,22 @@ export function registerRoutes(app: Express) {
           return;
         }
       }
-      await db
+      const [updatedParticipant] = await db
         .update(sessionParticipants)
         .set({ breakoutRoomId })
-        .where(and(eq(sessionParticipants.id, participantId), eq(sessionParticipants.sessionId, roomUser.sessionId)));
+        .where(and(eq(sessionParticipants.id, participantId), eq(sessionParticipants.sessionId, roomUser.sessionId)))
+        .returning();
+      if (updatedParticipant) {
+        const targetKey = updatedParticipant.userId
+          ? `u_${updatedParticipant.userId}`
+          : updatedParticipant.guestId || updatedParticipant.id;
+        broadcastToRoom(roomUser.sessionId, 'breakout:sync', {
+          action: 'assigned',
+          participantId,
+          participantKey: targetKey,
+          breakoutRoomId,
+        });
+      }
       broadcastToRoom(roomUser.sessionId, 'participants:changed', {});
       res.json({ ok: true });
     } catch (error) {
@@ -2730,6 +2772,7 @@ export function registerRoutes(app: Express) {
         .set({ breakoutRoomId: null })
         .where(eq(sessionParticipants.sessionId, roomUser.sessionId));
       broadcastToRoom(roomUser.sessionId, 'breakouts:changed', {});
+      broadcastToRoom(roomUser.sessionId, 'breakout:sync', { action: 'closed' });
       broadcastToRoom(roomUser.sessionId, 'participants:changed', {});
       res.json({ ok: true });
     } catch (error) {

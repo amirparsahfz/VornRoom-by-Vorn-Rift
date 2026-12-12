@@ -55,8 +55,9 @@ import {
   sanitizeUser,
   STORAGE_ROOT,
 } from './security.ts';
+import { getServerTurnDiagnostics } from './ice.ts';
 import { createOrganizationWithDefaults, ensureBaselinePlans, ensurePlatformSettings } from './seed.ts';
-import { closeAllRoomSockets, getOnlineRoomStats } from './ws.ts';
+import { closeAllRoomSockets, getOnlineRoomStats, getSignalingArchitectureStatus } from './ws.ts';
 
 function csvCell(val: unknown): string {
   const s = String(val ?? '').replace(/\r?\n/g, ' ');
@@ -2158,6 +2159,8 @@ export function registerAdminRoutes(app: Express) {
         const dbLatencyMs = Math.round((performance.now() - t0) * 10) / 10;
 
         const wsStats = getOnlineRoomStats();
+        const signalingStatus = getSignalingArchitectureStatus();
+        const turnDiagnostics = getServerTurnDiagnostics();
         const apiMetrics = getApiMetricsSnapshot();
         const mem = process.memoryUsage();
         const diskBytes = getStorageBytesOnDisk();
@@ -2177,6 +2180,8 @@ export function registerAdminRoutes(app: Express) {
               activeRooms: wsStats.activeRooms,
               totalConnections: wsStats.totalConnections,
             },
+            signaling: signalingStatus,
+            turn: turnDiagnostics,
             api: apiMetrics,
             memory: {
               rssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,

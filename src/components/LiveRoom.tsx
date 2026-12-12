@@ -36,8 +36,6 @@ import { useApp } from '../context/AppContext.tsx';
 import { authFetch } from '../lib/authClient.ts';
 import { getPerformanceTier } from '../lib/performance.ts';
 import {
-  attachEncodedReceiverTransform,
-  attachEncodedSenderTransform,
   computeSessionTransportCode,
   decryptRoomText,
   deriveRoomSecurityKey,
@@ -45,6 +43,13 @@ import {
   isEncryptedPayload,
   supportsEncodedMediaTransforms,
 } from '../lib/roomCrypto.ts';
+import {
+  classifyMediaError,
+  type IceServerDiagnostics,
+  type RoomRtcSignal,
+  type WebRtcEngineDiagnostics,
+  WebRtcRoomEngine,
+} from '../lib/webrtcManager.ts';
 import { COPY, formatDuration, formatNumber } from '../shared/i18n.ts';
 import type {
   BreakoutRoomItem,
@@ -62,8 +67,11 @@ import type {
 import type { LocalPdfViewState } from './PdfPresentation.tsx';
 import type { BoardShape } from './WhiteboardCanvas.tsx';
 import { VornLogoIcon } from './VornLogoIcon.tsx';
-import { PerformanceModeSelect } from './PerformanceModeSelect.tsx';
 import { Button, Card, ConfirmDialog, FormField, Modal, PasswordInput, Select, StatusBadge } from './ui/index.ts';
+import {
+  ConnectionDiagnosticsPanel,
+  type SignalingHealthSummary,
+} from './classroom/ConnectionDiagnosticsPanel.tsx';
 import {
   PreJoinLobby,
   RoomKickedScreen,
@@ -120,20 +128,6 @@ interface LiveRoomProps {
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
 ];
-
-interface PeerNegotiationState {
-  makingOffer: boolean;
-  ignoreOffer: boolean;
-  polite: boolean;
-  queued: RTCIceCandidateInit[];
-  chain: Promise<void>;
-}
-
-type RoomRtcSignal = {
-  type: string;
-  description?: RTCSessionDescriptionInit;
-  candidate?: RTCIceCandidateInit;
-};
 
 function cameraConstraintsForDevice(deviceId?: string): MediaTrackConstraints {
   const tier = getPerformanceTier();
@@ -344,25 +338,28 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
-  const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
-  const peerStateRef = useRef<Map<string, PeerNegotiationState>>(new Map());
-  const remoteMediaRef = useRef<Map<string, MediaStream>>(new Map());
+  const rtcEngineRef = useRef<WebRtcRoomEngine | null>(null);
   const remoteAudioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const blockedRemoteAudioRef = useRef<Set<string>>(new Set());
   const iceServersRef = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
   const iceServersReadyRef = useRef(false);
   const pendingRemoteSignalsRef = useRef<Array<{ fromKey: string; signal: RoomRtcSignal }>>([]);
   const [iceServersReady, setIceServersReady] = useState(false);
+  const [iceDiagnostics, setIceDiagnostics] = useState<IceServerDiagnostics | null>(null);
+  const [signalingStatus, setSignalingStatus] = useState<SignalingHealthSummary | null>(null);
+  const [webrtcDiagnostics, setWebrtcDiagnostics] = useState<WebRtcEngineDiagnostics | null>(null);
   const meKeyRef = useRef('');
   const [peerEpoch, setPeerEpoch] = useState(0);
   const stateRefreshTimerRef = useRef<number | null>(null);
   const targetVideoKbpsRef = useRef(videoBitrateCapForDevice());
-  const lastStatsRef = useRef<{ bytes: number; at: number } | null>(null);
   const healthyStatsRef = useRef(0);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const roomNoticeTimerRef = useRef<number | null>(null);
   const latestMediaRef = useRef({ micEnabled: true, camEnabled: true, audioOnly: false, screenSharing: false });
+  const isFaRef = useRef(isFa);
+  const sessionIdRef = useRef(sessionId);
+  const roomFetchRef = useRef<((url: string, init?: RequestInit) => Promise<Response>) | null>(null);
 
   // Adaptive non-scrolling video frame measurement
   const cameraGridHostRef = useRef<HTMLDivElement | null>(null);
@@ -495,6 +492,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   }, [profile, displayName]);
 
   useEffect(() => {
+    isFaRef.current = isFa;
+    sessionIdRef.current = sessionId;
+  }, [isFa, sessionId]);
+
+  useEffect(() => {
     return () => {
       if (roomNoticeTimerRef.current) window.clearTimeout(roomNoticeTimerRef.current);
       if (presenterViewEmitTimerRef.current) window.clearTimeout(presenterViewEmitTimerRef.current);
@@ -502,8 +504,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       screenStreamRef.current?.getTracks().forEach((tr) => tr.stop());
       recordingFallbackStreamRef.current?.getTracks().forEach((tr) => tr.stop());
       aiStandaloneStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-      peerConnectionsRef.current.forEach((pc) => pc.close());
-      peerConnectionsRef.current.clear();
+      rtcEngineRef.current?.dropAllPeers();
       remoteAudioElementsRef.current.clear();
       blockedRemoteAudioRef.current.clear();
       pendingRemoteSignalsRef.current = [];
@@ -527,12 +528,39 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   }, [sessionId]);
 
   useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    let active = true;
+    const refreshDevices = async () => {
+      try {
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        if (!active) return;
+        setAudioInputs(devs.filter((d) => d.kind === 'audioinput'));
+        setVideoInputs(devs.filter((d) => d.kind === 'videoinput'));
+        setAudioOutputs(devs.filter((d) => d.kind === 'audiooutput'));
+      } catch {
+        // ignore permission-restricted enumerateDevices errors
+      }
+    };
+    void refreshDevices();
+    navigator.mediaDevices.addEventListener?.('devicechange', refreshDevices);
+    return () => {
+      active = false;
+      navigator.mediaDevices.removeEventListener?.('devicechange', refreshDevices);
+    };
+  }, [roomToken]);
+
+  useEffect(() => {
     if (roomToken) return;
     let active = true;
     let audioCtx: AudioContext | null = null;
     let rafId = 0;
 
     const startPreview = async () => {
+      if (typeof window !== 'undefined' && !window.isSecureContext) {
+        const detail = classifyMediaError(new Error('Insecure context'), 'both');
+        setDeviceWarning(isFa ? detail.userMessageFa : detail.userMessageEn);
+        return;
+      }
       if (!navigator.mediaDevices?.getUserMedia) {
         setDeviceWarning(
           isFa
@@ -541,32 +569,69 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         );
         return;
       }
+
+      let acquired: MediaStream | null = null;
+      let warningMsg = '';
+
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        acquired = await navigator.mediaDevices.getUserMedia({
           audio: audioConstraintsForDevice(selectedMicId),
           video: audioOnly ? false : cameraConstraintsForDevice(selectedCamId),
         });
-        if (!active) {
-          stream.getTracks().forEach((tr) => tr.stop());
+      } catch (err: unknown) {
+        // If combined audio+video fails (for example camera missing or busy), retry audio-only capture.
+        if (!audioOnly) {
+          try {
+            acquired = await navigator.mediaDevices.getUserMedia({
+              audio: audioConstraintsForDevice(selectedMicId),
+              video: false,
+            });
+            const camErr = classifyMediaError(err, 'video');
+            warningMsg = isFa ? camErr.userMessageFa : camErr.userMessageEn;
+          } catch (audioErr: unknown) {
+            const detail = classifyMediaError(audioErr, 'both');
+            if (active) setDeviceWarning(isFa ? detail.userMessageFa : detail.userMessageEn);
+            return;
+          }
+        } else {
+          const detail = classifyMediaError(err, 'audio');
+          if (active) setDeviceWarning(isFa ? detail.userMessageFa : detail.userMessageEn);
           return;
         }
-        localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-        localStreamRef.current = stream;
-        if (previewVideoRef.current) {
-          previewVideoRef.current.srcObject = stream;
-        }
-        setDeviceWarning('');
+      }
 
-        const devs = await navigator.mediaDevices.enumerateDevices();
-        if (active) {
-          setAudioInputs(devs.filter((d) => d.kind === 'audioinput'));
-          setVideoInputs(devs.filter((d) => d.kind === 'videoinput'));
-          setAudioOutputs(devs.filter((d) => d.kind === 'audiooutput'));
-        }
+      if (!active) {
+        acquired.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
 
-        if (stream.getAudioTracks().length > 0) {
+      // Preserve user's intentional mute/cam-off toggles across device changes.
+      const mediaFlags = latestMediaRef.current;
+      acquired.getAudioTracks().forEach((tr) => {
+        tr.enabled = mediaFlags.micEnabled;
+      });
+      acquired.getVideoTracks().forEach((tr) => {
+        tr.enabled = mediaFlags.camEnabled && !mediaFlags.audioOnly;
+      });
+
+      localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+      localStreamRef.current = acquired;
+      if (previewVideoRef.current) {
+        previewVideoRef.current.srcObject = acquired;
+      }
+      setDeviceWarning(warningMsg);
+
+      const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (active && devs.length > 0) {
+        setAudioInputs(devs.filter((d) => d.kind === 'audioinput'));
+        setVideoInputs(devs.filter((d) => d.kind === 'videoinput'));
+        setAudioOutputs(devs.filter((d) => d.kind === 'audiooutput'));
+      }
+
+      if (acquired.getAudioTracks().length > 0 && typeof AudioContext !== 'undefined') {
+        try {
           audioCtx = new AudioContext();
-          const source = audioCtx.createMediaStreamSource(stream);
+          const source = audioCtx.createMediaStreamSource(acquired);
           const analyser = audioCtx.createAnalyser();
           analyser.fftSize = 256;
           source.connect(analyser);
@@ -584,21 +649,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             rafId = requestAnimationFrame(tick);
           };
           tick();
-        }
-      } catch (err: unknown) {
-        const name = err instanceof Error ? err.name : '';
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-          setDeviceWarning(
-            isFa
-              ? 'دسترسی دوربین یا میکروفون بسته است؛ می‌توانید بدون تصویر نیز وارد اتاق شوید.'
-              : 'Camera or microphone permission was denied. You can join in listener mode.',
-          );
-        } else {
-          setDeviceWarning(
-            isFa
-              ? 'دوربین یا میکروفونی شناسایی نشد؛ همچنان می‌توانید وارد اتاق شوید.'
-              : 'No active camera/microphone detected; you can still join.',
-          );
+        } catch {
+          // ignore AudioContext restriction on pre-join page
         }
       }
     };
@@ -761,166 +813,78 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   }, [session?.activeDocumentAssetId, activePresentationAsset, roomFetch, sessionId, isFa]);
 
   useEffect(() => {
-    meKeyRef.current = me?.participantKey ?? '';
-  }, [me?.participantKey]);
+    roomFetchRef.current = roomFetch;
+  }, [roomFetch]);
 
-  const sendSignal = useCallback((targetKey: string, signal: Record<string, unknown>) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ event: 'webrtc:signal', payload: { targetKey, signal } }));
-    }
-  }, []);
-
-  const dropPeer = useCallback((key: string) => {
-    const pc = peerConnectionsRef.current.get(key);
-    if (pc) {
-      pc.onicecandidate = null;
-      pc.ontrack = null;
-      pc.onnegotiationneeded = null;
-      pc.onconnectionstatechange = null;
-      pc.close();
-    }
-    peerConnectionsRef.current.delete(key);
-    peerStateRef.current.delete(key);
-    remoteMediaRef.current.delete(key);
-    setRemoteStreams((prev) => {
-      if (!prev[key]) return prev;
-      const copy = { ...prev };
-      delete copy[key];
-      return copy;
-    });
-  }, []);
-
-  const createOrGetPeer = useCallback(
-    (targetKey: string) => {
-      const existing = peerConnectionsRef.current.get(targetKey);
-      if (existing) return existing;
-      const useEncodedFrames = Boolean(e2eeKeyRef.current && supportsEncodedMediaTransforms());
-      const rtcConfig: RTCConfiguration & { encodedInsertableStreams?: boolean } = {
-        iceServers: iceServersRef.current,
-        ...(useEncodedFrames ? { encodedInsertableStreams: true } : {}),
-      };
-      const pc = new RTCPeerConnection(rtcConfig);
-      const state: PeerNegotiationState = {
-        makingOffer: false,
-        ignoreOffer: false,
-        polite: meKeyRef.current > targetKey,
-        queued: [],
-        chain: Promise.resolve(),
-      };
-      peerConnectionsRef.current.set(targetKey, pc);
-      peerStateRef.current.set(targetKey, state);
-
-      const local = localStreamRef.current;
-      const outgoingVideo = screenStreamRef.current?.getVideoTracks()[0] ?? local?.getVideoTracks()[0] ?? null;
-      const outgoingAudio = local?.getAudioTracks()[0] ?? null;
-      for (const kind of ['audio', 'video'] as const) {
-        const transceiver = pc.addTransceiver(kind, { direction: 'sendrecv', streams: local ? [local] : [] });
-        const track = kind === 'audio' ? outgoingAudio : outgoingVideo;
-        if (track) void transceiver.sender.replaceTrack(track).catch(() => {});
-        if (useEncodedFrames && e2eeKeyRef.current) {
-          attachEncodedSenderTransform(transceiver.sender, e2eeKeyRef.current);
-        }
-      }
-
-      pc.onicecandidate = (e) => {
-        if (e.candidate) sendSignal(targetKey, { type: 'candidate', candidate: e.candidate });
-      };
-
-      pc.onnegotiationneeded = async () => {
-        try {
-          state.makingOffer = true;
-          await pc.setLocalDescription();
-          sendSignal(targetKey, { type: 'sdp', description: pc.localDescription });
-        } catch (err) {
-          console.error('WebRTC negotiation error:', err);
-        } finally {
-          state.makingOffer = false;
-        }
-      };
-
-      pc.oniceconnectionstatechange = () => {
-        if (pc.iceConnectionState === 'failed') {
+  const getRtcEngine = useCallback((): WebRtcRoomEngine => {
+    if (!rtcEngineRef.current) {
+      rtcEngineRef.current = new WebRtcRoomEngine({
+        sendWsSignal: (targetKey, signal, signalId) => {
+          const ws = wsRef.current;
+          if (!ws || ws.readyState !== WebSocket.OPEN) return false;
           try {
-            pc.restartIce();
+            ws.send(JSON.stringify({ event: 'webrtc:signal', payload: { targetKey, signal, signalId } }));
+            return true;
           } catch {
-            /* closed */
+            return false;
           }
-        }
-      };
+        },
+        onRemoteStreamChange: (targetKey, stream) => {
+          setRemoteStreams((prev) => {
+            if (!stream) {
+              if (!prev[targetKey]) return prev;
+              const copy = { ...prev };
+              delete copy[targetKey];
+              return copy;
+            }
+            return { ...prev, [targetKey]: stream };
+          });
+        },
+        onPeerDiagnosticsUpdated: (snapshot) => {
+          setWebrtcDiagnostics(snapshot);
+        },
+        onRecoveryExhausted: () => {
+          setRoomNotice(
+            isFaRef.current
+              ? 'ارتباط صوتی/تصویری با یکی از شرکت‌کنندگان برقرار نشد. وضعیت TURN و شبکه را در عیب‌یابی بررسی کنید.'
+              : 'Media connection to a participant failed after retries. Open Diagnostics to verify TURN/network.',
+          );
+        },
+        onRefreshIceServers: async () => {
+          const fetcher = roomFetchRef.current;
+          if (!fetcher) return null;
+          const resp = await fetcher(`/api/rooms/${sessionIdRef.current}/ice-servers`).catch(() => null);
+          if (!resp || !resp.ok) return null;
+          const data = await resp.json().catch(() => null);
+          if (data?.diagnostics) setIceDiagnostics(data.diagnostics as IceServerDiagnostics);
+          if (data?.signaling) setSignalingStatus(data.signaling as SignalingHealthSummary);
+          if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+            iceServersRef.current = data.iceServers as RTCIceServer[];
+            return iceServersRef.current;
+          }
+          return null;
+        },
+      });
+    }
+    return rtcEngineRef.current;
+  }, []);
 
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'closed') return;
-        if (pc.connectionState === 'failed' && peerConnectionsRef.current.get(targetKey) === pc) {
-          dropPeer(targetKey);
-          setPeerEpoch((n) => n + 1);
-        }
-      };
-
-      pc.ontrack = (e) => {
-        if (useEncodedFrames && e2eeKeyRef.current && e.receiver) {
-          attachEncodedReceiverTransform(e.receiver, e2eeKeyRef.current);
-        }
-        let stream = remoteMediaRef.current.get(targetKey);
-        if (!stream) {
-          stream = new MediaStream();
-          remoteMediaRef.current.set(targetKey, stream);
-        }
-        if (!stream.getTracks().includes(e.track)) stream.addTrack(e.track);
-        const ready = stream;
-        setRemoteStreams((prev) => ({ ...prev, [targetKey]: ready }));
-      };
-
-      return pc;
-    },
-    [sendSignal, dropPeer],
-  );
-
-  const handleSignal = useCallback(
-    (fromKey: string, sig: { type: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => {
-      const stale = peerConnectionsRef.current.get(fromKey);
-      if (
-        stale &&
-        sig.type === 'sdp' &&
-        sig.description?.type === 'offer' &&
-        (stale.connectionState === 'failed' || stale.connectionState === 'closed')
-      ) {
-        dropPeer(fromKey);
+  useEffect(() => {
+    const key = me?.participantKey ?? '';
+    meKeyRef.current = key;
+    const engine = getRtcEngine();
+    engine.setIdentity(key, me?.breakoutRoomId ?? null);
+    if (key && iceServersReadyRef.current && pendingRemoteSignalsRef.current.length > 0) {
+      const queued = pendingRemoteSignalsRef.current.splice(0);
+      for (const item of queued) {
+        engine.handleRemoteSignal(item.fromKey, item.signal);
       }
-      const pc = createOrGetPeer(fromKey);
-      const state = peerStateRef.current.get(fromKey);
-      if (!state) return;
+    }
+  }, [me?.participantKey, me?.breakoutRoomId, getRtcEngine]);
 
-      state.chain = state.chain
-        .then(async () => {
-          if (sig.type === 'sdp' && sig.description) {
-            const description = sig.description;
-            const offerCollision = description.type === 'offer' && (state.makingOffer || pc.signalingState !== 'stable');
-            state.ignoreOffer = !state.polite && offerCollision;
-            if (state.ignoreOffer) return;
-            await pc.setRemoteDescription(description);
-            for (const queued of state.queued.splice(0)) {
-              await pc.addIceCandidate(queued).catch(() => {});
-            }
-            if (description.type === 'offer') {
-              await pc.setLocalDescription();
-              sendSignal(fromKey, { type: 'sdp', description: pc.localDescription });
-            }
-          } else if (sig.type === 'candidate' && sig.candidate) {
-            if (!pc.remoteDescription) {
-              state.queued.push(sig.candidate);
-            } else {
-              try {
-                await pc.addIceCandidate(sig.candidate);
-              } catch (err) {
-                if (!state.ignoreOffer) console.warn('ICE candidate rejected:', err);
-              }
-            }
-          }
-        })
-        .catch((err) => console.error('WebRTC signal error:', err));
-    },
-    [createOrGetPeer, dropPeer, sendSignal],
-  );
+  useEffect(() => {
+    getRtcEngine().setE2eeKey(e2eeKey);
+  }, [e2eeKey, getRtcEngine]);
 
   // WebSocket lifecycle with bounded exponential retry
   useEffect(() => {
@@ -938,6 +902,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       ws.onopen = () => {
         reconnectAttemptRef.current = 0;
         setWsStatus('connected');
+        const engine = getRtcEngine();
+        engine.setStreams(localStreamRef.current, screenStreamRef.current);
+        engine.setWsConnected(true);
         const currentMedia = latestMediaRef.current;
         ws.send(
           JSON.stringify({
@@ -1185,22 +1152,47 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               );
               break;
             }
+            case 'breakout:sync': {
+              void loadRoomState();
+              break;
+            }
             case 'webrtc:signal': {
               const fromKey = String(msg.payload['fromKey'] || '');
-              const sig = msg.payload['signal'] as RoomRtcSignal;
+              const sig = msg.payload['signal'] as RoomRtcSignal | undefined;
+              const signalId = typeof msg.payload['signalId'] === 'string' ? msg.payload['signalId'] : undefined;
               if (!fromKey || !sig) break;
-              if (!iceServersReadyRef.current) {
-                pendingRemoteSignalsRef.current.push({ fromKey, signal: sig });
+              const enriched: RoomRtcSignal = signalId && !sig.signalId ? { ...sig, signalId } : sig;
+              if (!iceServersReadyRef.current || !meKeyRef.current) {
+                pendingRemoteSignalsRef.current.push({ fromKey, signal: enriched });
               } else {
-                handleSignal(fromKey, sig);
+                getRtcEngine().handleRemoteSignal(fromKey, enriched);
               }
+              break;
+            }
+            case 'webrtc:signal_ack': {
+              const signalId = String(msg.payload['signalId'] || '');
+              if (signalId) getRtcEngine().handleSignalAck(signalId);
+              break;
+            }
+            case 'webrtc:signal_rejected': {
+              const targetKey = String(msg.payload['targetKey'] || '');
+              const signalId = String(msg.payload['signalId'] || '');
+              const reason = String(msg.payload['reason'] || 'rejected');
+              getRtcEngine().handleSignalRejected(targetKey, signalId, reason);
               break;
             }
             case 'peer:joined': {
               const joinedKey = String(msg.payload['participantKey'] || '');
-              if (joinedKey && peerConnectionsRef.current.has(joinedKey)) {
-                dropPeer(joinedKey);
+              if (joinedKey) {
+                getRtcEngine().handlePeerJoined(joinedKey);
                 setPeerEpoch((n) => n + 1);
+              }
+              break;
+            }
+            case 'peer:left': {
+              const leftKey = String(msg.payload['participantKey'] || '');
+              if (leftKey) {
+                getRtcEngine().handlePeerLeft(leftKey);
               }
               break;
             }
@@ -1211,6 +1203,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       };
 
       ws.onclose = () => {
+        getRtcEngine().setWsConnected(false);
         if (closedByUser) {
           setWsStatus('disconnected');
           return;
@@ -1230,6 +1223,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
 
     return () => {
       closedByUser = true;
+      getRtcEngine().setWsConnected(false);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       if (stateRefreshTimerRef.current) {
         window.clearTimeout(stateRefreshTimerRef.current);
@@ -1237,41 +1231,35 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       }
       wsRef.current?.close();
     };
-  }, [roomToken, loadRoomState, handleSignal, dropPeer, isFa, syncAuthoritativePresentation]);
+  }, [roomToken, loadRoomState, getRtcEngine, isFa, syncAuthoritativePresentation]);
 
-  // Initiate WebRTC peer connections
+  // Initiate & prune WebRTC peer connections cleanly via deterministic engine
   useEffect(() => {
     const myKey = me?.participantKey;
-    if (!roomToken || waitingInLobby || !me || !myKey || !iceServersReady || wsStatus !== 'connected') return;
-    const sameBreakout = (p: RoomParticipant) => (p.breakoutRoomId ?? null) === (me.breakoutRoomId ?? null);
-    const activeOnlineKeys = new Set(
-      participants
-        .filter((p) => p.status === 'joined' && p.isOnline && p.participantKey !== myKey && sameBreakout(p))
-        .map((p) => p.participantKey),
+    const engine = getRtcEngine();
+    engine.setStreams(localStreamRef.current, screenStreamRef.current);
+    const ready = Boolean(roomToken && !waitingInLobby && me && myKey && iceServersReady && wsStatus === 'connected');
+    if (!ready) {
+      if (!roomToken || waitingInLobby) engine.dropAllPeers();
+      return;
+    }
+    engine.syncPeers(
+      participants.map((p) => ({
+        participantKey: p.participantKey,
+        breakoutRoomId: p.breakoutRoomId ?? null,
+        status: p.status,
+        isOnline: p.isOnline,
+      })),
+      true,
     );
-
-    for (const key of Array.from(peerConnectionsRef.current.keys())) {
-      if (!activeOnlineKeys.has(key)) dropPeer(key);
-    }
-
-    for (const p of participants) {
-      if (
-        p.status === 'joined' &&
-        p.isOnline &&
-        p.participantKey &&
-        p.participantKey !== myKey &&
-        sameBreakout(p) &&
-        myKey < p.participantKey
-      ) {
-        createOrGetPeer(p.participantKey);
-      }
-    }
-  }, [roomToken, waitingInLobby, me, iceServersReady, wsStatus, participants, createOrGetPeer, dropPeer, peerEpoch]);
+  }, [roomToken, waitingInLobby, me, iceServersReady, wsStatus, participants, getRtcEngine, peerEpoch]);
 
   useEffect(() => {
     if (!roomToken) {
       iceServersReadyRef.current = false;
       setIceServersReady(false);
+      setIceDiagnostics(null);
+      setSignalingStatus(null);
       pendingRemoteSignalsRef.current = [];
       return;
     }
@@ -1279,13 +1267,19 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     iceServersReadyRef.current = false;
     setIceServersReady(false);
     iceServersRef.current = DEFAULT_ICE_SERVERS;
+    const engine = getRtcEngine();
+    engine.setIceServers(DEFAULT_ICE_SERVERS);
 
     void roomFetch(`/api/rooms/${sessionId}/ice-servers`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d && Array.isArray(d.iceServers) && d.iceServers.length > 0) {
+        if (cancelled || !d) return;
+        if (Array.isArray(d.iceServers) && d.iceServers.length > 0) {
           iceServersRef.current = d.iceServers as RTCIceServer[];
+          engine.setIceServers(iceServersRef.current);
         }
+        if (d.diagnostics) setIceDiagnostics(d.diagnostics as IceServerDiagnostics);
+        if (d.signaling) setSignalingStatus(d.signaling as SignalingHealthSummary);
       })
       .catch((err) => {
         console.warn('Unable to load TURN configuration; using default STUN servers.', err);
@@ -1294,103 +1288,41 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         if (cancelled) return;
         iceServersReadyRef.current = true;
         setIceServersReady(true);
-        const queued = pendingRemoteSignalsRef.current.splice(0);
-        for (const item of queued) handleSignal(item.fromKey, item.signal);
+        if (meKeyRef.current) {
+          const queued = pendingRemoteSignalsRef.current.splice(0);
+          for (const item of queued) engine.handleRemoteSignal(item.fromKey, item.signal);
+        }
       });
 
     return () => {
       cancelled = true;
       iceServersReadyRef.current = false;
     };
-  }, [roomToken, roomFetch, sessionId, handleSignal]);
+  }, [roomToken, roomFetch, sessionId, getRtcEngine]);
 
-  // WebRTC quality monitoring + adaptive bitrate
+  // WebRTC quality monitoring, adaptive bitrate & connection diagnostics
   useEffect(() => {
     if (!roomToken) return;
     let cancelled = false;
     const cap = videoBitrateCapForDevice();
 
-    const applyVideoBitrate = (kbps: number) => {
-      peerConnectionsRef.current.forEach((pc) => {
-        for (const sender of pc.getSenders()) {
-          if (sender.track?.kind !== 'video') continue;
-          try {
-            const params = sender.getParameters();
-            if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-            for (const encoding of params.encodings) encoding.maxBitrate = Math.round(kbps * 1000);
-            void sender.setParameters(params).catch(() => {});
-          } catch {
-            /* sender not negotiated yet */
-          }
-        }
-      });
-    };
-
     const sample = async () => {
-      const peers = Array.from(peerConnectionsRef.current.entries());
-      if (peers.length === 0) return;
-      const results = await Promise.all(
-        peers.map(async ([key, pc]) => {
-          try {
-            return [key, await pc.getStats()] as const;
-          } catch {
-            return [key, null] as const;
-          }
-        }),
-      );
+      const engine = getRtcEngine();
+      const diag = await engine.collectDiagnostics();
       if (cancelled) return;
 
-      let bytes = 0;
-      let packetsLost = 0;
-      let packetsReceived = 0;
-      let rttMs = 0;
-      let speaking: string | null = null;
-      let maxAudioLevel = 0;
-
-      for (const [key, stats] of results) {
-        if (!stats) continue;
-        let peerAudioLevel = 0;
-        stats.forEach((report) => {
-          const r = report as unknown as Record<string, number | string | boolean>;
-          if (report.type === 'inbound-rtp') {
-            bytes += Number(r['bytesReceived'] || 0);
-            packetsReceived += Number(r['packetsReceived'] || 0);
-            packetsLost += Number(r['packetsLost'] || 0);
-            if (r['kind'] === 'audio') {
-              peerAudioLevel = Math.max(peerAudioLevel, Number(r['audioLevel'] || 0));
-            }
-          } else if (
-            report.type === 'candidate-pair' &&
-            (r['selected'] === true || r['nominated'] === true) &&
-            r['state'] === 'succeeded'
-          ) {
-            rttMs = Math.max(rttMs, Number(r['currentRoundTripTime'] || 0) * 1000);
-          }
-        });
-        if (peerAudioLevel > 0.02 && peerAudioLevel > maxAudioLevel) {
-          maxAudioLevel = peerAudioLevel;
-          speaking = key;
-        }
-      }
-
-      const now = performance.now();
-      const previous = lastStatsRef.current;
-      const downKbps =
-        previous && now > previous.at
-          ? Math.max(0, Math.round(((bytes - previous.bytes) * 8) / (now - previous.at)))
-          : 0;
-      lastStatsRef.current = { bytes, at: now };
-
-      const lossPct = packetsReceived + packetsLost > 0 ? (packetsLost / (packetsReceived + packetsLost)) * 100 : 0;
-
-      setNetQuality({ downKbps, rttMs: Math.round(rttMs), lossPct: Math.round(lossPct * 10) / 10 });
-      setSpeakingKey(speaking);
+      setNetQuality({
+        downKbps: diag.totalDownKbps,
+        rttMs: diag.avgRttMs,
+        lossPct: diag.maxLossPct,
+      });
+      setSpeakingKey(diag.speakingKey);
 
       let target = targetVideoKbpsRef.current;
-      if (lossPct > 5 || rttMs > 400) {
+      if (diag.maxLossPct > 5 || diag.avgRttMs > 400) {
         target = Math.max(150, Math.round(target * 0.75));
         healthyStatsRef.current = 0;
-      } else if (lossPct < 1 && rttMs > 0 && rttMs < 180) {
+      } else if (diag.maxLossPct < 1 && diag.avgRttMs > 0 && diag.avgRttMs < 180) {
         healthyStatsRef.current += 1;
         if (healthyStatsRef.current >= 3) {
           target = Math.min(cap, Math.round(target * 1.15 + 50));
@@ -1402,7 +1334,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       if (target !== targetVideoKbpsRef.current) {
         targetVideoKbpsRef.current = target;
       }
-      applyVideoBitrate(target);
+      engine.applyVideoBitrate(target);
     };
 
     const id = window.setInterval(() => void sample(), 5000);
@@ -1410,7 +1342,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [roomToken]);
+  }, [roomToken, getRtcEngine]);
 
   useEffect(() => {
     if (!roomToken || !waitingInLobby) return;
@@ -1424,21 +1356,76 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     }
   };
 
-  const syncTrackToPeers = async (track: MediaStreamTrack | null, stream: MediaStream | null, kind?: 'audio' | 'video') => {
-    const wanted = track?.kind ?? kind;
-    if (!wanted) return;
-    for (const pc of peerConnectionsRef.current.values()) {
-      const transceiver = pc.getTransceivers().find((t) => t.receiver.track.kind === wanted);
-      if (transceiver) {
-        await transceiver.sender.replaceTrack(track).catch(() => {});
-        if (track && (transceiver.direction === 'recvonly' || transceiver.direction === 'inactive')) {
-          transceiver.direction = 'sendrecv';
-        }
-      } else if (track && stream) {
-        pc.addTrack(track, stream);
+  const syncTrackToPeers = useCallback(
+    async (track: MediaStreamTrack | null, stream: MediaStream | null, kind?: 'audio' | 'video') => {
+      const wanted = (track?.kind as 'audio' | 'video' | undefined) ?? kind;
+      if (!wanted) return;
+      const engine = getRtcEngine();
+      engine.setStreams(localStreamRef.current, screenStreamRef.current);
+      const res = await engine.syncOutgoingTrack(wanted, track, stream);
+      if (res.errors.length > 0) {
+        console.warn('syncOutgoingTrack warnings:', res.errors);
       }
-    }
-  };
+    },
+    [getRtcEngine],
+  );
+
+  const switchAudioDeviceInRoom = useCallback(
+    async (deviceId: string) => {
+      setSelectedMicId(deviceId);
+      if (!roomToken || !navigator.mediaDevices?.getUserMedia) return;
+      try {
+        const audioStream = await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraintsForDevice(deviceId),
+        });
+        const newTrack = audioStream.getAudioTracks()[0];
+        if (!newTrack) return;
+        newTrack.enabled = latestMediaRef.current.micEnabled;
+        if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+        for (const old of localStreamRef.current.getAudioTracks()) {
+          localStreamRef.current.removeTrack(old);
+          old.stop();
+        }
+        localStreamRef.current.addTrack(newTrack);
+        setDeviceWarning('');
+        await syncTrackToPeers(newTrack, localStreamRef.current, 'audio');
+      } catch (err) {
+        const detail = classifyMediaError(err, 'audio');
+        showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
+      }
+    },
+    [roomToken, syncTrackToPeers, showNotice, isFa],
+  );
+
+  const switchVideoDeviceInRoom = useCallback(
+    async (deviceId: string) => {
+      setSelectedCamId(deviceId);
+      if (!roomToken || latestMediaRef.current.audioOnly || !navigator.mediaDevices?.getUserMedia) return;
+      try {
+        const videoStream = await navigator.mediaDevices.getUserMedia({
+          video: cameraConstraintsForDevice(deviceId),
+        });
+        const newTrack = videoStream.getVideoTracks()[0];
+        if (!newTrack) return;
+        newTrack.enabled = latestMediaRef.current.camEnabled;
+        if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+        for (const old of localStreamRef.current.getVideoTracks()) {
+          localStreamRef.current.removeTrack(old);
+          old.stop();
+        }
+        localStreamRef.current.addTrack(newTrack);
+        if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+        setDeviceWarning('');
+        if (!latestMediaRef.current.screenSharing) {
+          await syncTrackToPeers(newTrack, localStreamRef.current, 'video');
+        }
+      } catch (err) {
+        const detail = classifyMediaError(err, 'video');
+        showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
+      }
+    },
+    [roomToken, syncTrackToPeers, showNotice, isFa],
+  );
 
   const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1492,19 +1479,38 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       return;
     }
     const next = !micEnabled;
-    if (next && (!localStreamRef.current || localStreamRef.current.getAudioTracks().length === 0)) {
+    const liveAudioTracks = localStreamRef.current?.getAudioTracks().filter((tr) => tr.readyState === 'live') ?? [];
+    if (next && liveAudioTracks.length === 0) {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        const detail = classifyMediaError(new Error('Unsupported'), 'audio');
+        showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
+        return;
+      }
       try {
         const audioStream = await navigator.mediaDevices.getUserMedia({
           audio: audioConstraintsForDevice(selectedMicId),
+        }).catch(async (err) => {
+          if (err instanceof Error && err.name === 'OverconstrainedError' && selectedMicId) {
+            setSelectedMicId('');
+            return navigator.mediaDevices.getUserMedia({ audio: audioConstraintsForDevice() });
+          }
+          throw err;
         });
         const track = audioStream.getAudioTracks()[0];
         if (track) {
           if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+          for (const dead of localStreamRef.current.getAudioTracks()) {
+            localStreamRef.current.removeTrack(dead);
+            dead.stop();
+          }
           localStreamRef.current.addTrack(track);
-          await syncTrackToPeers(track, localStreamRef.current);
+          setDeviceWarning('');
+          await syncTrackToPeers(track, localStreamRef.current, 'audio');
         }
-      } catch {
-        showNotice(isFa ? 'به میکروفون دسترسی نداریم. اجازه مرورگر را بررسی کنید.' : 'Unable to access microphone.');
+      } catch (err) {
+        const detail = classifyMediaError(err, 'audio');
+        setDeviceWarning(isFa ? detail.userMessageFa : detail.userMessageEn);
+        showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
         return;
       }
     }
@@ -1523,26 +1529,42 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     const next = audioOnly ? true : !camEnabled;
     if (audioOnly) {
       setAudioOnly(false);
-      Object.values(remoteStreams).forEach((s) => {
-        s.getVideoTracks().forEach((tr) => {
-          tr.enabled = true;
-        });
-      });
     }
-    if (next && (!localStreamRef.current || localStreamRef.current.getVideoTracks().length === 0)) {
+    const liveVideoTracks = localStreamRef.current?.getVideoTracks().filter((tr) => tr.readyState === 'live') ?? [];
+    if (next && liveVideoTracks.length === 0) {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        const detail = classifyMediaError(new Error('Unsupported'), 'video');
+        showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
+        return;
+      }
       try {
         const camStream = await navigator.mediaDevices.getUserMedia({
           video: cameraConstraintsForDevice(selectedCamId),
+        }).catch(async (err) => {
+          if (err instanceof Error && err.name === 'OverconstrainedError' && selectedCamId) {
+            setSelectedCamId('');
+            return navigator.mediaDevices.getUserMedia({ video: cameraConstraintsForDevice() });
+          }
+          throw err;
         });
         const vTrack = camStream.getVideoTracks()[0];
         if (vTrack) {
           if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+          for (const dead of localStreamRef.current.getVideoTracks()) {
+            localStreamRef.current.removeTrack(dead);
+            dead.stop();
+          }
           localStreamRef.current.addTrack(vTrack);
           if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
-          await syncTrackToPeers(vTrack, localStreamRef.current);
+          setDeviceWarning('');
+          if (!screenSharing) {
+            await syncTrackToPeers(vTrack, localStreamRef.current, 'video');
+          }
         }
-      } catch {
-        showNotice(isFa ? 'به دوربین دسترسی نداریم. اجازه مرورگر را بررسی کنید.' : 'Unable to access camera.');
+      } catch (err) {
+        const detail = classifyMediaError(err, 'video');
+        setDeviceWarning(isFa ? detail.userMessageFa : detail.userMessageEn);
+        showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
         return;
       }
     }
@@ -1562,11 +1584,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       });
       setCamEnabled(false);
     }
-    Object.values(remoteStreams).forEach((s) => {
-      s.getVideoTracks().forEach((tr) => {
-        tr.enabled = !next;
-      });
-    });
     emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: !next && camEnabled, screenSharing });
   };
 
@@ -1575,7 +1592,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       screenStreamRef.current?.getTracks().forEach((tr) => tr.stop());
       screenStreamRef.current = null;
       setScreenSharing(false);
-      void syncTrackToPeers(localStreamRef.current?.getVideoTracks()[0] ?? null, localStreamRef.current, 'video');
+      const restoredCam = localStreamRef.current?.getVideoTracks().find((tr) => tr.readyState === 'live') ?? null;
+      await syncTrackToPeers(restoredCam, localStreamRef.current, 'video');
       emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: camEnabled && !audioOnly, screenSharing: false });
       return;
     }
@@ -1593,11 +1611,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       }
       const screenTrack = stream.getVideoTracks()[0];
       if (screenTrack) {
-        void syncTrackToPeers(screenTrack, stream);
+        await syncTrackToPeers(screenTrack, stream, 'video');
         screenTrack.onended = () => {
           setScreenSharing(false);
           screenStreamRef.current = null;
-          void syncTrackToPeers(localStreamRef.current?.getVideoTracks()[0] ?? null, localStreamRef.current, 'video');
+          const restored = localStreamRef.current?.getVideoTracks().find((tr) => tr.readyState === 'live') ?? null;
+          void syncTrackToPeers(restored, localStreamRef.current, 'video');
           emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: camEnabled && !audioOnly, screenSharing: false });
         };
       }
@@ -1612,10 +1631,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     screenStreamRef.current?.getTracks().forEach((tr) => tr.stop());
     recordingFallbackStreamRef.current?.getTracks().forEach((tr) => tr.stop());
     aiStandaloneStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-    peerConnectionsRef.current.forEach((pc) => pc.close());
-    peerConnectionsRef.current.clear();
-    peerStateRef.current.clear();
-    remoteMediaRef.current.clear();
+    rtcEngineRef.current?.dropAllPeers();
     wsRef.current?.close();
     navigate(firebaseUser ? '/dashboard' : '/');
   };
@@ -2314,13 +2330,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const renderTile = (p: RoomParticipant, compact = false) => {
     const isMe = p.id === me?.id;
     const remoteStream = remoteStreams[p.participantKey];
-    const showLocalCam =
-      isMe &&
-      camEnabled &&
-      !audioOnly &&
-      localStreamRef.current &&
-      localStreamRef.current.getVideoTracks().length > 0;
-    const showRemoteCam = !isMe && remoteStream && p.videoEnabled && !audioOnly;
+    const hasLiveLocalVideo = Boolean(
+      localStreamRef.current?.getVideoTracks().some((tr) => tr.readyState === 'live'),
+    );
+    const hasLiveRemoteVideo = Boolean(
+      remoteStream?.getVideoTracks().some((tr) => tr.readyState === 'live'),
+    );
+    const showLocalCam = isMe && camEnabled && !audioOnly && hasLiveLocalVideo;
+    const showRemoteCam = !isMe && !audioOnly && hasLiveRemoteVideo && (Boolean(p.videoEnabled) || Boolean(p.screenSharing));
 
     return (
       <div
@@ -2503,7 +2520,11 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                 <WifiOff className="w-3.5 h-3.5 text-[var(--vr-warning)]" />
               )
             }
-            onClick={() => setShowDiagnostics(!showDiagnostics)}
+            onClick={() => {
+              const next = !showDiagnostics;
+              if (next) void getRtcEngine().collectDiagnostics();
+              setShowDiagnostics(next);
+            }}
           >
             <span className="hidden md:inline">
               {wsStatus === 'connected' ? (isFa ? 'متصل' : 'Connected') : isFa ? 'در حال اتصال…' : 'Reconnecting'}
@@ -2548,38 +2569,33 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         </div>
       </header>
 
-      {/* Network Diagnostics Strip */}
-      {showDiagnostics && (
-        <div className="relative z-10 px-4 sm:px-5 py-2 bg-[var(--vr-surface-subtle)] border-b border-[var(--vr-border)] text-xs flex flex-wrap items-center justify-between gap-3 vr-animate-fade">
-          <div className="flex flex-wrap items-center gap-4">
-            <span>
-              WebSocket: <strong>{wsStatus}</strong>
-            </span>
-            <span>
-              {isFa ? 'کیفیت:' : 'Bandwidth profile:'}{' '}
-              <strong>{audioOnly ? (isFa ? 'فقط صدا' : 'Audio-Only') : isFa ? 'عادی' : 'Adaptive AV'}</strong>
-            </span>
-            {netQuality && (
-              <span className="tabular-nums">
-                {isFa ? 'شبکه:' : 'Network:'}{' '}
-                <strong>
-                  {netQuality.downKbps} kbps · {netQuality.rttMs} ms · {netQuality.lossPct}% {isFa ? 'افت' : 'loss'}
-                </strong>
+      {/* Quick Network Strip (when Diagnostics modal is closed) */}
+      {netQuality && !showDiagnostics && (iceDiagnostics?.hasTurn === false || wsStatus !== 'connected') && (
+        <div className="relative z-10 px-4 sm:px-5 py-1.5 bg-[var(--vr-surface-subtle)] border-b border-[var(--vr-border)] text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3 text-[var(--vr-muted)]">
+            {wsStatus !== 'connected' && (
+              <span className="text-[var(--vr-warning)] font-medium">
+                WebSocket: {wsStatus}
               </span>
             )}
-            <span className="tabular-nums">
-              {isFa ? 'اتصال‌های همتا:' : 'Peer streams:'} {Object.keys(remoteStreams).length}
-            </span>
-            <PerformanceModeSelect compact />
+            {iceDiagnostics && !iceDiagnostics.hasTurn && (
+              <span>
+                {isFa
+                  ? 'سرور TURN فعال نیست (در برخی شبکه‌های محدود ممکن است نیاز به TURN باشد).'
+                  : 'STUN-only mode (TURN relay not configured).'}
+              </span>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => setShowDiagnostics(false)}
-            aria-label={isFa ? 'بستن' : 'Close'}
-            className="text-[var(--vr-muted)] hover:text-[var(--vr-ink)] cursor-pointer"
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => {
+              void getRtcEngine().collectDiagnostics();
+              setShowDiagnostics(true);
+            }}
           >
-            <X className="w-4 h-4" />
-          </button>
+            {isFa ? 'جزئیات عیب‌یابی' : 'Diagnostics'}
+          </Button>
         </div>
       )}
 
@@ -3347,6 +3363,49 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         busy={endingSession}
       />
 
+      {/* Connection Diagnostics & In-Room Device Controls Modal */}
+      <ConnectionDiagnosticsPanel
+        open={showDiagnostics}
+        onClose={() => setShowDiagnostics(false)}
+        locale={locale}
+        isHostOrMod={isHostOrMod}
+        wsStatus={wsStatus}
+        audioOnly={audioOnly}
+        micEnabled={micEnabled}
+        camEnabled={camEnabled}
+        localAudioTrackState={
+          localStreamRef.current?.getAudioTracks()[0]?.readyState === 'live'
+            ? 'live'
+            : localStreamRef.current?.getAudioTracks()[0]
+              ? 'ended'
+              : 'none'
+        }
+        localVideoTrackState={
+          localStreamRef.current?.getVideoTracks()[0]?.readyState === 'live'
+            ? 'live'
+            : localStreamRef.current?.getVideoTracks()[0]
+              ? 'ended'
+              : 'none'
+        }
+        deviceWarning={deviceWarning}
+        audioPlaybackBlocked={audioPlaybackBlocked}
+        onResumeAudio={() => void resumeRemoteAudio()}
+        iceDiagnostics={iceDiagnostics}
+        signalingStatus={signalingStatus}
+        webrtcDiagnostics={webrtcDiagnostics}
+        participants={joinedParticipants}
+        audioInputs={audioInputs}
+        videoInputs={videoInputs}
+        audioOutputs={audioOutputs}
+        selectedMicId={selectedMicId}
+        onSelectMicId={(id) => void switchAudioDeviceInRoom(id)}
+        selectedCamId={selectedCamId}
+        onSelectCamId={(id) => void switchVideoDeviceInRoom(id)}
+        selectedSpeakerId={selectedSpeakerId}
+        onSelectSpeakerId={(id) => setSelectedSpeakerId(id)}
+        onRefreshDiagnostics={() => void getRtcEngine().collectDiagnostics()}
+      />
+
       {/* Audio Autoplay Resume Prompt */}
       {audioPlaybackBlocked && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[120]">
@@ -3376,8 +3435,19 @@ const RemoteVideo: React.FC<{ stream: MediaStream }> = ({ stream }) => {
     const el = ref.current;
     if (!el) return;
     el.srcObject = stream;
-    void el.play().catch(() => {});
+    const ensurePlay = () => {
+      void el.play().catch(() => {});
+    };
+    ensurePlay();
+
+    const videoTracks = stream.getVideoTracks();
+    for (const tr of videoTracks) {
+      tr.addEventListener('unmute', ensurePlay);
+    }
     return () => {
+      for (const tr of videoTracks) {
+        tr.removeEventListener('unmute', ensurePlay);
+      }
       el.srcObject = null;
     };
   }, [stream]);
@@ -3400,16 +3470,28 @@ const RemoteAudio: React.FC<{
       void el.setSinkId(speakerId).catch(() => {});
     }
 
+    const audioTracks = stream.getAudioTracks();
     const tryPlay = () => {
+      if (stream.getAudioTracks().filter((t) => t.readyState === 'live').length === 0) {
+        onPlaybackStateChange(participantKey, false);
+        return;
+      }
       void el
         .play()
         .then(() => onPlaybackStateChange(participantKey, false))
         .catch(() => onPlaybackStateChange(participantKey, true));
     };
+
     tryPlay();
+    for (const tr of audioTracks) {
+      tr.addEventListener('unmute', tryPlay);
+    }
     document.addEventListener('pointerdown', tryPlay);
     document.addEventListener('keydown', tryPlay);
     return () => {
+      for (const tr of audioTracks) {
+        tr.removeEventListener('unmute', tryPlay);
+      }
       document.removeEventListener('pointerdown', tryPlay);
       document.removeEventListener('keydown', tryPlay);
       onPlaybackStateChange(participantKey, false);

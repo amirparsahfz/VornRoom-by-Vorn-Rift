@@ -75,8 +75,9 @@ Only the ones you use are required. `DATABASE_URL` is preferred; the `SQL_*` var
 | `BOOTSTRAP_SETUP_SECRET` | required for production first-admin web setup | Random secret of at least 32 characters; environment-based Superadmin bootstrap does not remove the protected fallback setup route |
 | `WEBHOOK_SECRET_KEY` | required to create webhooks | Stable key of at least 32 characters used to encrypt webhook secrets at rest; keep it unchanged while encrypted webhook secrets exist |
 | `SUPER_ADMIN_DISPLAY_NAME`, `SUPER_ADMIN_EMAIL` | no | Optional profile fields for the auto-created super admin |
-| `TURN_URLS` + (`TURN_USERNAME` + `TURN_CREDENTIAL` or `TURN_SECRET`) | strongly recommended | TURN relay for WebRTC (e.g. `turn:turn.example.com:3478,turns:turn.example.com:5349`). Without TURN, some mobile/corporate NATs cannot connect directly |
+| `TURN_URLS` + (`TURN_USERNAME` + `TURN_CREDENTIAL` or `TURN_SECRET`) | strongly recommended | TURN relay for WebRTC (e.g. `turn:turn.example.com:3478,turns:turn.example.com:5349?transport=tcp`). Use `TURN_SECRET` for coturn HMAC-SHA1 ephemeral REST credentials. Without TURN, strict mobile/corporate NATs may fail to connect |
 | `STUN_URLS`, `ICE_SERVERS_JSON` | no | Override the default STUN list, or provide a complete ICE server list as JSON |
+| `REDIS_URL` | required for >1 replica | Redis connection string (`redis://` or `rediss://`) for cross-instance WebSocket signaling pub/sub. Keep Railway replicas at `1` when unset |
 | `FFMPEG_PATH` | no | Override the FFmpeg binary (defaults to system FFmpeg) |
 
 `firebase-applet-config.json` supplies the public Firebase client configuration. Firebase Admin uses Application Default Credentials when available, or `FIREBASE_SERVICE_ACCOUNT_JSON` (recommended on Railway); this is a private service-account key and must never be committed to the repository.
@@ -114,10 +115,12 @@ Railway terminates TLS at its proxy; the Express server already trusts the proxy
 - `tsx` is a production dependency because the server runs TypeScript directly (`npm run start`).
 - Static `dist/assets/*` responses are cached immutably; `index.html` is always revalidated.
 - WebSocket clients use the same origin and port as the HTTP server, so no extra Railway service or port is needed.
+- **Railway WebSocket & TURN scaling**: Keep the Railway app service at **1 replica** unless `REDIS_URL` is configured (see `docs/webrtc-architecture.md`), and provision a TURN relay (`TURN_URLS` + `TURN_SECRET`) for reliable NAT traversal across cellular/corporate networks. Note that P2P full mesh is best suited for small rooms (~4–6 active video peers); see `docs/webrtc-architecture.md` for the SFU migration plan.
 - FFmpeg is provided by Nixpacks; the bundled `ffmpeg-static` binary is a fallback.
 
 ## Documentation
 
+- `docs/webrtc-architecture.md` — WebRTC signaling, deterministic negotiation, TURN provisioning, Railway single/multi-replica WebSocket architecture, and P2P-to-SFU migration plan.
 - `docs/handoff.md` — full architecture, API, WebSocket, database and design-system reference.
 - `docs/walkthrough.md` — security architecture and hardening summary.
 - `docs/performance/` — performance audit and measured results.
