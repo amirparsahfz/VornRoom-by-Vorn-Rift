@@ -11,6 +11,7 @@ import {
 } from '../server/security.ts';
 import { syncFirebaseUser } from '../server/seed.ts';
 import {
+  isPlatformAdminRole,
   PLATFORM_ROLES,
   resolveEffectivePlatformPermissions,
   type PlatformPermission,
@@ -244,7 +245,12 @@ export const requireNonGuest = (
 export const requirePlatformPermission = (permission: PlatformPermission) => {
   return (req: AuthRequest, res: Response, next: NextFunction): void => {
     const u = req.authUser;
-    if (!u || req.isGuestSession || u.isGuest || u.platformRole === PLATFORM_ROLES.GUEST) {
+    if (
+      !u ||
+      req.isGuestSession ||
+      u.isGuest ||
+      !isPlatformAdminRole(u.platformRole, u.isSuperAdmin)
+    ) {
       res.status(403).json({ error: 'Platform administrator access required.' });
       return;
     }

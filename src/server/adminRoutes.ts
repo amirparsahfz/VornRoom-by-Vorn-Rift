@@ -37,6 +37,7 @@ import {
 } from '../middleware/auth.ts';
 import {
   ALL_PLATFORM_PERMISSIONS,
+  isPlatformAdminRole,
   PLATFORM_PERMISSIONS,
   PLATFORM_ROLE_DEFINITIONS,
   PLATFORM_ROLES,
@@ -120,6 +121,15 @@ function sanitizeUserListRow(u: typeof users.$inferSelect) {
 
 export function registerAdminRoutes(app: Express) {
   const guard = [requireAuth, requireNonGuest] as const;
+
+  app.use('/api/admin', requireAuth, requireNonGuest, (req: AuthRequest, res, next) => {
+    const u = req.authUser;
+    if (!u || !isPlatformAdminRole(u.platformRole, u.isSuperAdmin)) {
+      res.status(403).json({ error: 'Platform administrator access required.' });
+      return;
+    }
+    next();
+  });
 
   // 1. OVERVIEW DASHBOARD
   app.get(

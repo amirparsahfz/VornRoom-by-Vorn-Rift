@@ -43,9 +43,9 @@ import {
   whiteboardOperations,
 } from '../db/schema.ts';
 import { optionalAuth, requireAuth, requireNonGuest, type AuthRequest } from '../middleware/auth.ts';
-import { CAPABILITIES, ROOM_TOOL_REGISTRY, type SessionTemplate } from '../shared/capabilities.ts';
+import { CAPABILITIES, isPlatformAdminRole, ROOM_TOOL_REGISTRY, type SessionTemplate } from '../shared/capabilities.ts';
 import { registerAdminRoutes } from './adminRoutes.ts';
-import { registerAuthRoutes } from './authRoutes.ts';
+import { registerAuthRoutes, serializeClientUser } from './authRoutes.ts';
 import { getIceServers } from './ice.ts';
 import { analyzeSessionWithGemini, transcribeAudioWithGemini } from './gemini.ts';
 import { createOrganizationWithDefaults, ensureBaselinePlans, ensurePlatformSettings, syncFirebaseUser } from './seed.ts';
@@ -429,7 +429,11 @@ export function registerRoutes(app: Express) {
     try {
       const all = await db.select().from(announcements).orderBy(desc(announcements.createdAt));
       const now = Date.now();
-      const isAdmin = Boolean(req.authUser && !req.authUser.isGuest && req.authUser.platformPermissions.length > 0);
+      const isAdmin = Boolean(
+        req.authUser &&
+          !req.authUser.isGuest &&
+          isPlatformAdminRole(req.authUser.platformRole, req.authUser.isSuperAdmin),
+      );
       const active = all.filter((a) => {
         if (a.status !== 'published') return false;
         if (a.scheduledAt && new Date(a.scheduledAt).getTime() > now) return false;
@@ -607,7 +611,7 @@ export function registerRoutes(app: Express) {
           }),
       );
 
-      res.json({ user: sanitizeUser(userRow as unknown as Record<string, unknown>), organizations: orgSummaries });
+      res.json({ user: serializeClientUser(userRow), organizations: orgSummaries });
     } catch (error) {
       console.error('Failed to load profile:', error);
       res.status(500).json({ error: 'Failed to load profile.' });
@@ -633,7 +637,7 @@ export function registerRoutes(app: Express) {
         .set(patch)
         .where(eq(users.uid, decoded.uid))
         .returning();
-      res.json({ user: updated ? sanitizeUser(updated as unknown as Record<string, unknown>) : null });
+      res.json({ user: updated ? serializeClientUser(updated) : null });
     } catch (error) {
       console.error('Preference update error:', error);
       res.status(500).json({ error: 'Unable to update preferences.' });

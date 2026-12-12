@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   BarChart3,
   Building2,
   CreditCard,
@@ -31,7 +30,6 @@ const AttendanceTab = lazy(() => import('./dashboard/AttendanceTab.tsx').then((m
 const RecordingsTab = lazy(() => import('./dashboard/RecordingsTab.tsx').then((m) => ({ default: m.RecordingsTab })));
 const BillingTab = lazy(() => import('./dashboard/BillingTab.tsx').then((m) => ({ default: m.BillingTab })));
 const DevelopersTab = lazy(() => import('./dashboard/DevelopersTab.tsx').then((m) => ({ default: m.DevelopersTab })));
-const TenantControlsTab = lazy(() => import('./dashboard/TenantControlsTab.tsx').then((m) => ({ default: m.TenantControlsTab })));
 const TicketingDrawer = lazy(() => import('./dashboard/TicketingDrawer.tsx').then((m) => ({ default: m.TicketingDrawer })));
 const AccountSettingsModal = lazy(() =>
   import('./AccountSettingsModal.tsx').then((m) => ({ default: m.AccountSettingsModal })),
@@ -44,8 +42,7 @@ type DashTab =
   | 'attendance'
   | 'recordings'
   | 'billing'
-  | 'developers'
-  | 'admin';
+  | 'developers';
 
 const VALID_TABS: DashTab[] = [
   'sessions',
@@ -55,7 +52,6 @@ const VALID_TABS: DashTab[] = [
   'recordings',
   'billing',
   'developers',
-  'admin',
 ];
 
 function getTabFromUrl(): DashTab {
@@ -80,7 +76,6 @@ async function copyText(text: string): Promise<boolean> {
 export const OrganizerDashboard: React.FC = () => {
   const {
     locale,
-    profile,
     organizations,
     activeOrg,
     setActiveOrgId,
@@ -117,7 +112,6 @@ export const OrganizerDashboard: React.FC = () => {
     deliveries: [],
   });
   const [auditEvents, setAuditEvents] = useState<any[]>([]);
-  const [adminData, setAdminData] = useState<any>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -269,9 +263,6 @@ export const OrganizerDashboard: React.FC = () => {
           if (isStale()) return;
           setAuditEvents(ad.events || []);
         }
-      } else if (tab === 'admin' && profile?.isSuperAdmin) {
-        const r = await authFetch('/api/admin/organizations');
-        if (r.ok) setAdminData(await r.json());
       }
     } catch (err) {
       if (isStale()) return;
@@ -280,7 +271,7 @@ export const OrganizerDashboard: React.FC = () => {
         isFaRef.current ? 'بارگذاری این بخش با خطا مواجه شد. اتصال اینترنت را بررسی کنید.' : 'Unable to load section data.',
       );
     }
-  }, [activeOrg, tab, profile?.isSuperAdmin, hasCap]);
+  }, [activeOrg, tab, hasCap]);
 
   useEffect(() => {
     void loadTabData();
@@ -498,20 +489,11 @@ export const OrganizerDashboard: React.FC = () => {
             label: isFa ? 'API و گزارش ممیزی' : 'API & Audit Log',
             icon: KeyRound,
           },
-          ...(profile?.isSuperAdmin
-            ? [
-                {
-                  id: 'admin',
-                  label: isFa ? 'همه سازمان‌ها' : 'Tenant Controls',
-                  icon: Activity,
-                },
-              ]
-            : []),
         ],
       },
     ];
     return groups.filter((g) => g.items.length > 0);
-  }, [isFa, sessions.length, members.length, roles.length, hasCap, profile?.isSuperAdmin]);
+  }, [isFa, sessions.length, members.length, roles.length, hasCap]);
 
   if (!activeOrg) return null;
 
@@ -582,16 +564,6 @@ export const OrganizerDashboard: React.FC = () => {
       onNavigateHome={() => navigate('/')}
       topBarActions={
         <div className="flex items-center gap-2">
-          {(profile?.isSuperAdmin || (profile?.platformPermissions?.length ?? 0) > 0) && (
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Shield className="w-3.5 h-3.5 text-[var(--vr-accent)]" />}
-              onClick={() => navigate('/super-admin')}
-            >
-              <span className="hidden sm:inline">{isFa ? 'پنل مدیر کل' : 'Super Admin'}</span>
-            </Button>
-          )}
           {hasCap(CAPABILITIES.SESSION_CREATE) && (
             <Button
               variant="primary"
@@ -718,14 +690,6 @@ export const OrganizerDashboard: React.FC = () => {
             onReload={loadTabData}
             onNotice={flashNotice}
             onError={setErrorMsg}
-          />
-        )}
-
-        {tab === 'admin' && profile?.isSuperAdmin && adminData && (
-          <TenantControlsTab
-            organizations={adminData.organizations || []}
-            locale={locale}
-            onReload={loadTabData}
           />
         )}
       </Suspense>

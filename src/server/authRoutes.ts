@@ -169,10 +169,11 @@ async function createSessionForUser(params: {
   return { rawToken, expiresAt, session };
 }
 
-function serializeClientUser(row: typeof users.$inferSelect) {
+export function serializeClientUser(row: typeof users.$inferSelect) {
   const safe = sanitizeUser(row as unknown as Record<string, unknown>);
+  const { adminNotes: _adminNotes, ...clientSafe } = safe;
   return {
-    ...safe,
+    ...clientSafe,
     platformRole: row.isSuperAdmin ? PLATFORM_ROLES.SUPER_ADMIN : row.platformRole,
     platformPermissions: resolveEffectivePlatformPermissions(
       row.platformRole,

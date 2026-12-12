@@ -19,8 +19,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
-import { authFetch } from '../lib/authClient.ts';
-import { PLATFORM_PERMISSIONS } from '../shared/capabilities.ts';
+import { authFetch, setMemorySessionToken } from '../lib/authClient.ts';
+import { isPlatformAdminRole, PLATFORM_PERMISSIONS } from '../shared/capabilities.ts';
 import type { PlatformSettingsRecord } from '../shared/types.ts';
 import { SuperAdminBootstrapCard } from './AuthAndOnboarding.tsx';
 import { WorkspaceShell } from './layout/WorkspaceShell.tsx';
@@ -144,6 +144,7 @@ export const SuperAdminConsole: React.FC = () => {
     needsBootstrap,
     loginLocal,
     navigate,
+    refreshMe,
     refreshBootstrapStatus,
   } = useApp();
   const isFa = locale === 'fa';
@@ -209,7 +210,7 @@ export const SuperAdminConsole: React.FC = () => {
 
   const hasPerm = useCallback(
     (perm: string) => {
-      if (!profile || isGuest) return false;
+      if (!profile || isGuest || !isPlatformAdminRole(profile.platformRole, profile.isSuperAdmin)) return false;
       if (profile.isSuperAdmin || profile.platformRole === 'SUPER_ADMIN') return true;
       return profile.platformPermissions?.includes(perm as never) ?? false;
     },
@@ -217,11 +218,52 @@ export const SuperAdminConsole: React.FC = () => {
   );
 
   const hasAnyAdminAccess = Boolean(
-    profile &&
-      !isGuest &&
-      (profile.isSuperAdmin ||
-        ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'SUPPORT_ADMIN'].includes(profile.platformRole) ||
-        (profile.platformPermissions && profile.platformPermissions.length > 0)),
+    profile && !isGuest && isPlatformAdminRole(profile.platformRole, profile.isSuperAdmin),
+  );
+
+  const clearAdminState = useCallback(() => {
+    setOverview(null);
+    setUsersList([]);
+    setOrgsList([]);
+    setRolesData(null);
+    setSubsData(null);
+    setPlansData(null);
+    setPaymentsData(null);
+    setCouponsData(null);
+    setEventsData(null);
+    setAnalyticsData(null);
+    setAnnouncementsList([]);
+    setSupportData(null);
+    setAuditLogs([]);
+    setSecurityData(null);
+    setPlatformSettingsState(null);
+    setHealthData(null);
+  }, []);
+
+  useEffect(() => {
+    if (!hasAnyAdminAccess) {
+      clearAdminState();
+    }
+  }, [hasAnyAdminAccess, clearAdminState]);
+
+  const assertAdminResponse = useCallback(
+    async (r: Response): Promise<Response> => {
+      if (r.status === 401 || r.status === 403) {
+        clearAdminState();
+        if (r.status === 401) {
+          setMemorySessionToken(null);
+        }
+        await refreshMe();
+        const body = await r.json().catch(() => ({}));
+        throw new Error(body.error || (r.status === 401 ? 'Session expired.' : 'Access denied.'));
+      }
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        throw new Error(body.error || 'Failed');
+      }
+      return r;
+    },
+    [clearAdminState, refreshMe],
   );
 
   const navGroups: NavGroup[] = useMemo(() => {
@@ -331,8 +373,7 @@ export const SuperAdminConsole: React.FC = () => {
           const qs = new URLSearchParams();
           if (dateFrom) qs.set('from', dateFrom);
           if (dateTo) qs.set('to', dateTo);
-          const r = await authFetch(`/api/admin/overview?${qs.toString()}`);
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch(`/api/admin/overview?${qs.toString()}`));
           setOverview(await r.json());
         } else if (mod === 'users') {
           const qs = new URLSearchParams();
@@ -340,17 +381,14 @@ export const SuperAdminConsole: React.FC = () => {
           if (userRoleFilter) qs.set('role', userRoleFilter);
           if (userStatusFilter) qs.set('status', userStatusFilter);
           if (includeGuests) qs.set('includeGuests', 'true');
-          const r = await authFetch(`/api/admin/users?${qs.toString()}`);
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch(`/api/admin/users?${qs.toString()}`));
           setUsersList((await r.json()).users || []);
         } else if (mod === 'organizations') {
           const qs = globalSearch ? `?search=${encodeURIComponent(globalSearch)}` : '';
-          const r = await authFetch(`/api/admin/organizations${qs}`);
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch(`/api/admin/organizations${qs}`));
           setOrgsList((await r.json()).organizations || []);
         } else if (mod === 'roles') {
-          const r = await authFetch('/api/admin/roles');
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch('/api/admin/roles'));
           setRolesData(await r.json());
         } else if (mod === 'subscriptions') {
           const [sr, or, pr] = await Promise.all([
@@ -358,57 +396,48 @@ export const SuperAdminConsole: React.FC = () => {
             authFetch('/api/admin/organizations'),
             authFetch('/api/public/plans'),
           ]);
-          if (sr.ok) setSubsData(await sr.json());
-          if (or.ok) setOrgsList((await or.json()).organizations || []);
+          await assertAdminResponse(sr);
+          await assertAdminResponse(or);
+          setSubsData(await sr.json());
+          setOrgsList((await or.json()).organizations || []);
           if (pr.ok) setPlansData({ plans: (await pr.json()).plans || [] });
         } else if (mod === 'plans') {
-          const r = await authFetch('/api/admin/plans');
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch('/api/admin/plans'));
           setPlansData(await r.json());
         } else if (mod === 'payments') {
           const qs = new URLSearchParams();
           if (globalSearch) qs.set('search', globalSearch);
           if (paymentStatusFilter) qs.set('status', paymentStatusFilter);
-          const r = await authFetch(`/api/admin/payments?${qs.toString()}`);
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch(`/api/admin/payments?${qs.toString()}`));
           setPaymentsData(await r.json());
         } else if (mod === 'coupons') {
-          const r = await authFetch('/api/admin/coupons');
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch('/api/admin/coupons'));
           setCouponsData(await r.json());
         } else if (mod === 'events') {
           const qs = globalSearch ? `?search=${encodeURIComponent(globalSearch)}` : '';
-          const r = await authFetch(`/api/admin/events${qs}`);
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch(`/api/admin/events${qs}`));
           setEventsData(await r.json());
         } else if (mod === 'analytics') {
-          const r = await authFetch(`/api/admin/analytics?days=${analyticsDays}`);
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch(`/api/admin/analytics?days=${analyticsDays}`));
           setAnalyticsData(await r.json());
         } else if (mod === 'announcements') {
-          const r = await authFetch('/api/admin/announcements');
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch('/api/admin/announcements'));
           setAnnouncementsList((await r.json()).announcements || []);
         } else if (mod === 'support') {
-          const r = await authFetch('/api/admin/support');
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch('/api/admin/support'));
           setSupportData(await r.json());
         } else if (mod === 'audit') {
           const qs = globalSearch ? `?search=${encodeURIComponent(globalSearch)}` : '';
-          const r = await authFetch(`/api/admin/audit-logs${qs}`);
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch(`/api/admin/audit-logs${qs}`));
           setAuditLogs((await r.json()).events || []);
         } else if (mod === 'security') {
-          const r = await authFetch('/api/admin/security');
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch('/api/admin/security'));
           setSecurityData(await r.json());
         } else if (mod === 'settings') {
-          const r = await authFetch('/api/admin/settings');
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch('/api/admin/settings'));
           setPlatformSettingsState((await r.json()).settings);
         } else if (mod === 'health') {
-          const r = await authFetch('/api/admin/health');
-          if (!r.ok) throw new Error((await r.json()).error || 'Failed');
+          const r = await assertAdminResponse(await authFetch('/api/admin/health'));
           setHealthData((await r.json()).health);
         }
       } catch (err: unknown) {
@@ -419,6 +448,7 @@ export const SuperAdminConsole: React.FC = () => {
     },
     [
       hasAnyAdminAccess,
+      assertAdminResponse,
       dateFrom,
       dateTo,
       globalSearch,
@@ -444,12 +474,7 @@ export const SuperAdminConsole: React.FC = () => {
   const downloadCsv = useCallback(
     async (url: string, filename: string) => {
       try {
-        const resp = await authFetch(url);
-        if (!resp.ok) {
-          const d = await resp.json().catch(() => ({}));
-          setError(d.error || 'Export failed');
-          return;
-        }
+        const resp = await assertAdminResponse(await authFetch(url));
         const blob = await resp.blob();
         const blobUrl = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -459,11 +484,13 @@ export const SuperAdminConsole: React.FC = () => {
         a.click();
         a.remove();
         URL.revokeObjectURL(blobUrl);
-      } catch {
-        setError(isFa ? 'خطا در دریافت فایل CSV.' : 'Failed to export CSV.');
+      } catch (err: unknown) {
+        setError(
+          err instanceof Error ? err.message : isFa ? 'خطا در دریافت فایل CSV.' : 'Failed to export CSV.',
+        );
       }
     },
-    [isFa],
+    [assertAdminResponse, isFa],
   );
 
   if (authLoading) {

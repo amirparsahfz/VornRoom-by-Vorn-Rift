@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, Menu, Megaphone, Monitor, Moon, Shield, Sun, X } from 'lucide-react';
+import { Globe, Menu, Megaphone, Monitor, Moon, Sun, X } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { COPY } from '../shared/i18n.ts';
 import { PerformanceModeSelect } from './PerformanceModeSelect.tsx';
@@ -36,12 +36,6 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const currentPath = route.split('?')[0];
   const visible = activeAnnouncements.filter((a) => !dismissedIds.includes(a.id));
-  const canEnterConsole =
-    Boolean(firebaseUser) &&
-    !isGuest &&
-    (Boolean(firebaseUser?.isSuperAdmin) ||
-      (firebaseUser?.platformPermissions?.length ?? 0) > 0 ||
-      ['SUPER_ADMIN', 'PLATFORM_ADMIN', 'SUPPORT_ADMIN'].includes(firebaseUser?.platformRole || ''));
 
   const navItems = [
     { path: '/classes', label: t.navClasses },
@@ -112,17 +106,6 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
 
             {/* Actions */}
             <div className="flex items-center gap-2 shrink-0">
-              {canEnterConsole && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => go('/super-admin')}
-                  leftIcon={<Shield className="w-3.5 h-3.5 text-[var(--vr-accent)]" />}
-                  className="hidden lg:inline-flex"
-                >
-                  {isFa ? 'کنسول مدیریت' : 'Console'}
-                </Button>
-              )}
               {isGuest && (
                 <Button variant="ghost" size="sm" onClick={() => void signOut()} className="hidden sm:inline-flex">
                   {isFa ? 'خروج مهمان' : 'Exit guest'}
@@ -170,16 +153,6 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                   </button>
                 );
               })}
-              {canEnterConsole && (
-                <button
-                  type="button"
-                  onClick={() => go('/super-admin')}
-                  className="w-full h-11 px-3 rounded-[var(--vr-radius-md)] flex items-center justify-between text-sm font-medium text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] cursor-pointer"
-                >
-                  <span>{isFa ? 'پنل مدیر کل' : 'Super Admin Console'}</span>
-                  <Shield className="w-4 h-4 text-[var(--vr-accent)]" />
-                </button>
-              )}
               <div className="pt-2 border-t border-[var(--vr-border)]">
                 <Button
                   variant="primary"

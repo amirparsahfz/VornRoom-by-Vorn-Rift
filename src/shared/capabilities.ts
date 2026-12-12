@@ -176,6 +176,9 @@ export function resolveEffectivePlatformPermissions(
   if (isSuperAdmin || platformRole === PLATFORM_ROLES.SUPER_ADMIN) {
     return ALL_PLATFORM_PERMISSIONS;
   }
+  if (!isPlatformAdminRole(platformRole, isSuperAdmin)) {
+    return [];
+  }
   const valid = new Set<string>(ALL_PLATFORM_PERMISSIONS);
   if (Array.isArray(explicitPermissions) && explicitPermissions.includes(PLATFORM_CUSTOM_PERMISSIONS_MARKER)) {
     const narrowed = new Set<PlatformPermission>();
