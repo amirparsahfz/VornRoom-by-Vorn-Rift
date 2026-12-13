@@ -142,6 +142,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   canPan = true,
 }) => {
   const isFa = locale === 'fa';
+  const staticCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const internalSurfaceContainerRef = useRef<HTMLDivElement | null>(null);
   const surfaceContainerRef = viewportRef ?? internalSurfaceContainerRef;
@@ -309,63 +310,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     return { x: leftX, y: anchorY, width: maxW, height: totalH, dir, size, lineHeight };
   }, []);
 
-  // Draw canvas frame
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-
-    // PDF pages are rendered underneath this transparent annotation layer.
-    // Ordinary whiteboard backdrops retain the subtle wash used by the board.
-    if (!effectiveBackdrop) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, W, H);
-    } else if (!(documentAssetId && backdropImageUrl)) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-      ctx.fillRect(0, 0, W, H);
-    }
-
-    if (resolvedGrid === 'grid') {
-      ctx.strokeStyle = 'rgba(147, 80, 115, 0.14)';
-      ctx.lineWidth = 1;
-      for (let x = 0; x < W; x += 32) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, H);
-        ctx.stroke();
-      }
-      for (let y = 0; y < H; y += 32) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(W, y);
-        ctx.stroke();
-      }
-    } else if (resolvedGrid === 'lined') {
-      ctx.strokeStyle = 'rgba(147, 80, 115, 0.18)';
-      ctx.lineWidth = 1;
-      for (let y = 48; y < H; y += 38) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(W, y);
-        ctx.stroke();
-      }
-    } else if (resolvedGrid === 'dots') {
-      ctx.fillStyle = 'rgba(80, 45, 85, 0.18)';
-      for (let x = 24; x < W; x += 28) {
-        for (let y = 24; y < H; y += 28) {
-          ctx.beginPath();
-          ctx.arc(x, y, 1.3, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-
-    const drawShape = (s: BoardShape, isSelected: boolean, isRemotePreview = false) => {
+  const drawShapeOnCtx = useCallback(
+    (ctx: CanvasRenderingContext2D, s: BoardShape, isRemotePreview = false) => {
       ctx.save();
       ctx.strokeStyle = s.color;
       ctx.fillStyle = s.color;
@@ -441,43 +387,140 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           ctx.fillText(line, s.x1!, s.y1! + idx * lineHeight);
         });
       }
+      ctx.restore();
+    },
+    [],
+  );
 
-      if (isSelected) {
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = '#935073';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([5, 4]);
-        if (s.tool === 'text') {
-          const box = getTextMetricsBox(ctx, s);
-          ctx.strokeRect(box.x - 8, box.y - 6, box.width + 16, box.height + 12);
-        } else {
-          const bx = s.points ? Math.min(...s.points.map((p) => p.x)) : Math.min(s.x1 ?? 0, s.x2 ?? s.x1 ?? 0);
-          const by = s.points ? Math.min(...s.points.map((p) => p.y)) : Math.min(s.y1 ?? 0, s.y2 ?? s.y1 ?? 0);
-          const bw = s.points
-            ? Math.max(24, Math.max(...s.points.map((p) => p.x)) - bx)
-            : Math.max(24, Math.abs((s.x2 ?? (s.x1 ?? 0) + 60) - (s.x1 ?? 0)));
-          const bh = s.points
-            ? Math.max(24, Math.max(...s.points.map((p) => p.y)) - by)
-            : Math.max(24, Math.abs((s.y2 ?? (s.y1 ?? 0) + 28) - (s.y1 ?? 0)));
-          ctx.strokeRect(bx - 6, by - 6, bw + 12, bh + 12);
+  const draggedOrigId = draftShape && dragStartRef.current?.orig ? dragStartRef.current.orig.objectId : null;
+
+  // Static Cached Canvas Layer: Wash, Grid, and Committed Shapes
+  useEffect(() => {
+    const canvas = staticCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // PDF pages are rendered underneath this transparent annotation layer.
+    // Ordinary whiteboard backdrops retain the subtle wash used by the board.
+    if (!effectiveBackdrop) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, W, H);
+    } else if (!(documentAssetId && backdropImageUrl)) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    if (resolvedGrid === 'grid') {
+      ctx.strokeStyle = 'rgba(147, 80, 115, 0.14)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < W; x += 32) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      for (let y = 0; y < H; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+    } else if (resolvedGrid === 'lined') {
+      ctx.strokeStyle = 'rgba(147, 80, 115, 0.18)';
+      ctx.lineWidth = 1;
+      for (let y = 48; y < H; y += 38) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+    } else if (resolvedGrid === 'dots') {
+      ctx.fillStyle = 'rgba(80, 45, 85, 0.18)';
+      for (let x = 24; x < W; x += 28) {
+        for (let y = 24; y < H; y += 28) {
+          ctx.beginPath();
+          ctx.arc(x, y, 1.3, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
-      ctx.restore();
-    };
+    }
 
     for (const s of shapes) {
-      if (dragStartRef.current?.orig?.objectId === s.objectId && draftShape) continue;
-      drawShape(s, s.objectId === selectedId);
+      if (draggedOrigId === s.objectId) continue;
+      drawShapeOnCtx(ctx, s, false);
     }
+  }, [
+    shapes,
+    draggedOrigId,
+    resolvedGrid,
+    pageIndex,
+    documentAssetId,
+    backdropImageUrl,
+    effectiveBackdrop,
+    fontsLoadedTick,
+    drawShapeOnCtx,
+  ]);
+
+  // Interactive Overlay Layer: Active Drafts, Selection Box, Remote Drafts, Laser Pointers
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
 
     // Remote real-time in-flight drafts
     for (const d of Object.values(remoteDrafts)) {
       if (d.pageIndex === pageIndex && (d.documentAssetId ?? null) === (documentAssetId ?? null) && d.shape) {
-        drawShape(d.shape as unknown as BoardShape, false, true);
+        drawShapeOnCtx(ctx, d.shape as unknown as BoardShape, true);
       }
     }
 
-    if (draftShape) drawShape(draftShape, draftShape.objectId === selectedId);
+    if (draftShape) {
+      drawShapeOnCtx(ctx, draftShape, false);
+    }
+
+    // Selection bounding box for selected committed or dragged shape
+    const selectedShape =
+      draftShape && draftShape.objectId === selectedId
+        ? draftShape
+        : selectedId
+          ? shapes.find((s) => s.objectId === selectedId)
+          : undefined;
+    if (selectedShape) {
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#935073';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      if (selectedShape.tool === 'text') {
+        const box = getTextMetricsBox(ctx, selectedShape);
+        ctx.strokeRect(box.x - 8, box.y - 6, box.width + 16, box.height + 12);
+      } else {
+        const bx = selectedShape.points
+          ? Math.min(...selectedShape.points.map((p) => p.x))
+          : Math.min(selectedShape.x1 ?? 0, selectedShape.x2 ?? selectedShape.x1 ?? 0);
+        const by = selectedShape.points
+          ? Math.min(...selectedShape.points.map((p) => p.y))
+          : Math.min(selectedShape.y1 ?? 0, selectedShape.y2 ?? selectedShape.y1 ?? 0);
+        const bw = selectedShape.points
+          ? Math.max(24, Math.max(...selectedShape.points.map((p) => p.x)) - bx)
+          : Math.max(24, Math.abs((selectedShape.x2 ?? (selectedShape.x1 ?? 0) + 60) - (selectedShape.x1 ?? 0)));
+        const bh = selectedShape.points
+          ? Math.max(24, Math.max(...selectedShape.points.map((p) => p.y)) - by)
+          : Math.max(24, Math.abs((selectedShape.y2 ?? (selectedShape.y1 ?? 0) + 28) - (selectedShape.y1 ?? 0)));
+        ctx.strokeRect(bx - 6, by - 6, bw + 12, bh + 12);
+      }
+      ctx.restore();
+    }
 
     // Local laser pointer
     if (laserPoint) {
@@ -518,17 +561,14 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   }, [
     shapes,
     draftShape,
-    resolvedGrid,
     selectedId,
     laserPoint,
     remoteDrafts,
     remoteLasers,
     pageIndex,
     documentAssetId,
-    backdropImageUrl,
-    effectiveBackdrop,
-    fontsLoadedTick,
     getTextMetricsBox,
+    drawShapeOnCtx,
   ]);
 
   const getCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -990,6 +1030,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
 
   const handleDownloadPng = () => {
     const canvas = canvasRef.current;
+    const staticCanvas = staticCanvasRef.current;
     if (!canvas) return;
     const exportCanvas = document.createElement('canvas');
     exportCanvas.width = canvas.width;
@@ -1000,6 +1041,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     ectx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
     if (backdropImageRef.current && effectiveBackdrop) {
       ectx.drawImage(backdropImageRef.current, 0, 0, exportCanvas.width, exportCanvas.height);
+    }
+    if (staticCanvas) {
+      ectx.drawImage(staticCanvas, 0, 0);
     }
     ectx.drawImage(canvas, 0, 0);
     const link = document.createElement('a');
@@ -1419,6 +1463,12 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             />
           )}
           <canvas
+            ref={staticCanvasRef}
+            width={canvasWidth}
+            height={canvasHeight}
+            className="absolute inset-0 z-10 w-full h-full pointer-events-none bg-transparent"
+          />
+          <canvas
             ref={canvasRef}
             width={canvasWidth}
             height={canvasHeight}
@@ -1427,7 +1477,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
             onDoubleClick={onDoubleClick}
-            className={`relative z-10 w-full h-full bg-transparent ${
+            className={`relative z-20 w-full h-full bg-transparent ${
               effectivePanCursor
                 ? isPanning
                   ? 'cursor-grabbing touch-none'

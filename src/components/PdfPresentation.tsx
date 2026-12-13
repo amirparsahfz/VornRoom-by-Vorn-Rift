@@ -15,6 +15,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { formatNumber } from '../shared/i18n.ts';
+import { getPerformanceTier } from '../lib/performance.ts';
 import type {
   DocumentViewMode,
   PdfFitMode,
@@ -295,7 +296,8 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
             : { width: baseViewport.width, height: baseViewport.height },
         );
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const perfTier = getPerformanceTier();
+        const dpr = Math.min(window.devicePixelRatio || 1, perfTier === 'ultra' || perfTier === 'low' ? 1.25 : 2);
         const targetCssW = baseViewport.width * CSS_UNITS * effectiveZoom;
         const targetCssH = baseViewport.height * CSS_UNITS * effectiveZoom;
         const maxSide = Math.max(targetCssW, targetCssH);

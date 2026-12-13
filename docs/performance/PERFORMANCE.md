@@ -1,4 +1,4 @@
-﻿# VornRoom Performance Optimization Report
+# VornRoom Performance Optimization Report
 
 Date: 2026-12-10 (local lab run)
 Branch/workspace: `main` / `E:\My Apps\VornRoom` (existing dirty worktree; changes not committed by this agent)

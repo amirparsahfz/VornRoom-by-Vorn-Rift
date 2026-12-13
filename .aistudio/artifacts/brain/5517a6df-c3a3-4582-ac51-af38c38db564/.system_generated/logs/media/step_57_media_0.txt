@@ -1,0 +1,1651 @@
+# VORNROOM — COMPLETE FRONTEND REBUILD, PREMIUM UI/UX REDESIGN & EXTREME PERFORMANCE OPTIMIZATION
+
+## 1. YOUR ROLE AND MISSION
+
+Act as a principal product designer, senior UI/UX architect, senior React and TypeScript engineer, frontend performance specialist, accessibility engineer, and responsive-design expert.
+
+You are working on the existing **VornRoom** production-oriented application.
+
+Your mission is to completely redesign, restructure, modernize, and optimize the entire frontend of VornRoom.
+
+This is NOT a small visual refresh.
+
+I want a comprehensive frontend transformation covering:
+
+- Every page.
+- Every dashboard.
+- Every navigation system.
+- Every sidebar.
+- Every card.
+- Every button.
+- Every modal and dialog.
+- Every form and input.
+- Every dropdown and menu.
+- Every table and data view.
+- Every toolbar.
+- Every notification.
+- Every loading and error state.
+- Every responsive layout.
+- Every interaction and transition.
+
+The final result must feel like a premium, carefully engineered SaaS platform rather than a collection of independently designed pages.
+
+**The most important objectives, in priority order:**
+
+1. Extremely lightweight and fast performance.
+2. A completely organized, intuitive, professional interface.
+3. A new, outstanding navigation and sidebar experience.
+4. Perfect responsiveness across mobile, tablet, desktop, ultra-wide displays, and smart TVs.
+5. Consistent UI across every product area.
+6. No broken buttons, navigation, existing functionality, or user permissions.
+7. Excellent accessibility, usability, and maintainability.
+
+Do not sacrifice actual functionality for visual appearance.
+
+---
+
+# 2. CRITICAL RULE: UNDERSTAND THE ENTIRE PROJECT BEFORE MODIFYING IT
+
+Before changing any code, thoroughly inspect the existing repository.
+
+Read and understand:
+
+- package.json
+- src/App.tsx
+- src/main.tsx
+- src/index.css
+- src/context/AppContext.tsx
+- src/shared/types.ts
+- src/shared/i18n.ts
+- src/shared/capabilities.ts
+- src/lib/performance.ts
+- src/lib/useSpatialNav.ts
+- src/components/
+- All existing frontend components.
+- Existing route handling.
+- Existing authentication and onboarding flows.
+- Existing role and permission logic.
+- All existing dashboard modules.
+- All live-room interactions.
+- Existing PDF presentation and whiteboard implementation.
+- Existing responsive CSS.
+- Existing performance optimization documentation.
+- Existing design tokens and brand assets.
+
+Pay particular attention to:
+
+docs/performance/PERFORMANCE.md
+
+docs/performance/AUDIT.md
+
+docs/security/AUDIT.md
+
+docs/handoff.md
+
+docs/walkthrough.md
+
+These documents contain important architectural and performance information.
+
+Do not assume that functionality which is not immediately visible in the UI does not exist.
+
+Map all existing screens, components, user journeys, navigation actions, and interactive elements before starting the redesign.
+
+Create an internal implementation plan and a component dependency map.
+
+Do not start by randomly rewriting files.
+
+---
+
+# 3. ABSOLUTE BACKEND AND BUSINESS LOGIC PROTECTION
+
+This project already contains an operational backend and multiple important systems.
+
+Your task is a FRONTEND redesign and optimization.
+
+Do NOT unnecessarily modify:
+
+- Express server architecture.
+- PostgreSQL database structure.
+- Drizzle schemas.
+- Database migrations.
+- API endpoint contracts.
+- Authentication implementation.
+- Authorization and permission enforcement.
+- WebSocket message protocols.
+- WebRTC signaling.
+- Room token generation.
+- Firebase Admin configuration.
+- Payment processing.
+- Zarinpal integration.
+- File storage architecture.
+- PDF annotation persistence.
+- Superadmin bootstrap functionality.
+- Railway deployment configuration.
+- Environment variables.
+
+Preserve every existing API request, response structure, event name, identifier, database relationship, and security restriction.
+
+You may refactor frontend architecture, components, styles, state management, event subscriptions, rendering, and data presentation when necessary.
+
+You must not replace real functionality with mock data, static examples, fake interactions, or visual placeholders.
+
+Do not invent API endpoints.
+
+Do not remove features simply because they are difficult to redesign.
+
+If a backend limitation prevents a frontend feature from working, preserve the current behavior and document the limitation rather than silently changing the contract.
+
+---
+
+# 4. COMPLETE DESIGN DIRECTION
+
+Create a distinctive, premium, modern visual identity for VornRoom.
+
+Design references in terms of quality and usability:
+
+- Linear: navigation clarity and information hierarchy.
+- Stripe: polished SaaS dashboards and interaction quality.
+- Notion: structured workspace layouts.
+- Apple: simplicity, spacing, typography, and visual refinement.
+- Modern education technology products: functional and approachable learning environments.
+
+Do not copy any product.
+
+Create a coherent VornRoom design system.
+
+### Visual characteristics
+
+- Minimalist.
+- Premium.
+- Professional.
+- Calm.
+- Modern.
+- Highly readable.
+- Organized.
+- Functional.
+- Consistent.
+- Lightweight.
+
+Avoid:
+
+- Excessive glassmorphism.
+- Heavy backdrop blur.
+- Large decorative gradients.
+- Unnecessary floating elements.
+- Oversized rounded cards.
+- Excessive shadows.
+- Decorative animations.
+- Random colors.
+- Inconsistent spacing.
+- Excessive borders.
+- Crowded interfaces.
+- Unnecessary decorative icons.
+
+### Brand identity
+
+Retain the existing VornRoom logo and recognizable brand identity.
+
+Use the existing brand color family as the foundation:
+
+- Deep plum: #2A152E
+- Dark plum: #502D55
+- Primary plum: #935073
+- Warm accent: #C88A5B
+- Soft cream: #F6DBC0
+
+You may refine the color system while preserving brand recognition.
+
+Establish:
+- Primary colors.
+- Secondary colors.
+- Surface colors.
+- Background colors.
+- Text hierarchy.
+- Muted text.
+- Border colors.
+- Focus colors.
+- Status colors.
+- Semantic feedback colors.
+
+Create consistent light and dark themes.
+
+The light theme must be comfortable for long working sessions, not glaring white.
+
+The dark theme must have excellent contrast without becoming unnecessarily dark or visually heavy.
+
+Use design tokens through centralized CSS variables.
+
+Do not scatter arbitrary color values throughout components.
+
+---
+
+# 5. REBUILD THE ENTIRE DESIGN SYSTEM
+
+Create a unified, reusable component system.
+
+Standardize all of the following:
+
+### Buttons
+
+Design a complete button system:
+
+- Primary button.
+- Secondary button.
+- Tertiary button.
+- Ghost button.
+- Destructive button.
+- Icon-only button.
+- Floating action button.
+- Loading button.
+- Disabled button.
+- Compact button.
+- Full-width mobile button.
+
+Every button must have:
+
+- Consistent height.
+- Consistent padding.
+- Consistent typography.
+- Consistent icon alignment.
+- Hover state.
+- Pressed state.
+- Focus state.
+- Disabled state.
+- Loading state when applicable.
+
+Never use different button designs for identical purposes across different pages.
+
+### Input components
+
+Standardize:
+
+- Text input.
+- Password input.
+- Search input.
+- Email input.
+- Number input.
+- Textarea.
+- Select.
+- Multi-select.
+- Checkbox.
+- Radio.
+- Toggle.
+- Date picker.
+- File input.
+- Searchable dropdown.
+
+Provide clear validation, error messages, labels, placeholders, and focus indicators.
+
+### General components
+
+Create reusable components for:
+
+- Cards.
+- Metric cards.
+- Tables.
+- Data lists.
+- Avatars.
+- Badges.
+- Status indicators.
+- Tooltips.
+- Dropdown menus.
+- Context menus.
+- Tabs.
+- Segmented controls.
+- Pagination.
+- Search bars.
+- Filter panels.
+- Empty states.
+- Loading skeletons.
+- Toast notifications.
+- Confirmation dialogs.
+- Drawers.
+- Modals.
+- Breadcrumbs.
+- Page headers.
+- Section headers.
+- Floating toolbars.
+
+Use consistent spacing, typography, sizing, iconography, and interaction patterns.
+
+Do not create duplicate components for identical functions.
+
+Every component must support RTL and LTR correctly.
+
+---
+
+# 6. COMPLETELY REDESIGN THE SIDEBAR AND NAVIGATION
+
+This is one of the most important parts of the project.
+
+The current sidebar navigation needs a complete redesign.
+
+Design a new, highly professional and intuitive navigation architecture.
+
+Do not simply change its colors.
+
+Rebuild its visual hierarchy, layout, grouping, interaction, responsive behavior, and active-state design.
+
+## Desktop sidebar
+
+Create a premium fixed navigation sidebar.
+
+Requirements:
+
+- Clear brand header.
+- VornRoom logo.
+- Workspace or organization selector.
+- Organized navigation groups.
+- Consistent navigation icons.
+- Clear active navigation indicator.
+- Optional navigation badges.
+- Proper spacing between groups.
+- Scrollable navigation area.
+- Fixed footer area.
+- User profile section.
+- Account settings access.
+- Theme switcher.
+- Language switcher.
+- Sign-out action.
+- Sidebar collapse and expand functionality.
+
+The sidebar must have a visually clear hierarchy.
+
+Use a restrained active indicator rather than large colorful navigation cards.
+
+Collapsed mode must remain genuinely usable.
+
+When collapsed:
+- Display recognizable icons.
+- Provide accessible tooltips.
+- Preserve active indicators.
+- Preserve navigation functionality.
+- Never allow icons to become clipped.
+
+Save sidebar preferences locally.
+
+## Tablet navigation
+
+Use a clean slide-over navigation drawer.
+
+Requirements:
+
+- Smooth but lightweight opening and closing.
+- Proper overlay.
+- Close button.
+- Click-outside-to-close.
+- Escape-to-close.
+- Navigation closes automatically after selecting a destination.
+- Background scrolling is prevented while open.
+- Focus behavior remains accessible.
+
+## Mobile navigation
+
+Do not squeeze the desktop sidebar into a narrow screen.
+
+Design a mobile-specific navigation experience.
+
+Use a compact header and a clean navigation drawer or a carefully designed bottom navigation with a More section.
+
+Maintain access to all existing modules.
+
+Navigation must remain usable on screens as narrow as 320 CSS pixels.
+
+Avoid excessive icons and labels competing for space.
+
+## Navigation behavior
+
+- Active route must always be obvious.
+- No page reload for internal navigation.
+- Back and forward browser navigation must continue working.
+- No broken route transitions.
+- No inaccessible navigation items.
+- No duplicate active indicators.
+- Navigation must preserve organization context.
+- Respect existing permission restrictions.
+
+Use a consistent navigation system across the Organizer Dashboard and Super Admin Console while preserving their different roles and destinations.
+
+---
+
+# 7. ORGANIZER DASHBOARD — COMPLETE REDESIGN
+
+Redesign the entire organization dashboard.
+
+Current modules include:
+
+1. Sessions & Webinars.
+2. Members & Roster.
+3. Roles & Permissions.
+4. Attendance Logs.
+5. Recordings & AI.
+6. Billing.
+7. API & Audit Log.
+8. Tenant Controls for authorized Super Admin users.
+
+Preserve every module and its existing functionality.
+
+### Dashboard landing experience
+
+Create an organized, informative workspace overview.
+
+The interface should communicate:
+
+- Organization name.
+- Current organization.
+- User role.
+- Subscription plan.
+- Relevant account information.
+- Important activity.
+- Upcoming or active sessions where the existing data supports it.
+- Useful actions.
+- Relevant notifications.
+
+Do not invent statistics.
+
+Use data already returned by the application APIs.
+
+### Sessions & Webinars
+
+Redesign:
+
+- Session list.
+- Session cards.
+- Active and ended states.
+- Session creation.
+- Session configuration.
+- Invitation management.
+- Public webinar registration.
+- Ticket management.
+- Participant capacity.
+- Session actions.
+- Confirmation dialogs.
+
+The Create Session workflow must be intuitive and organized.
+
+Do not put every setting into one overwhelming form.
+
+Use logical sections and clear field hierarchy.
+
+### Members & Roster
+
+Redesign:
+
+- Member directory.
+- Member search.
+- Filters.
+- Role display.
+- Invite workflow.
+- Bulk CSV/XLSX import.
+- Import preview.
+- Member actions.
+- User details.
+
+Use responsive tables on large displays and well-structured cards or compact layouts on smaller screens.
+
+### Roles & Permissions
+
+Redesign the permission management interface.
+
+Use clear permission groups, consistent descriptions, and easy-to-understand controls.
+
+Preserve every current permission and server-side authorization rule.
+
+### Attendance
+
+Create a clean attendance reporting interface.
+
+Improve:
+
+- Date filtering.
+- Session filtering.
+- Participant lists.
+- Attendance status.
+- Duration presentation.
+- Correction actions.
+- CSV/XLSX export.
+
+### Recordings & AI
+
+Design an organized media library.
+
+Improve:
+
+- Recording cards.
+- Recording status.
+- Playback and download actions.
+- AI artifacts.
+- Search.
+- Empty states.
+- Permission-controlled visibility.
+
+Do not load heavy media-processing code unless actually needed.
+
+### Billing
+
+Redesign plan information, subscription details, payment history, pricing selection, and checkout interfaces.
+
+Preserve all existing Zarinpal checkout functionality.
+
+### API & Audit
+
+Design clear interfaces for:
+
+- API keys.
+- Webhooks.
+- Secret visibility.
+- Delivery status.
+- Audit events.
+
+Make destructive or sensitive actions explicit and safe.
+
+---
+
+# 8. SUPER ADMIN CONSOLE — COMPLETE REDESIGN
+
+The Super Admin interface must feel like a high-quality professional platform control center.
+
+It must remain visually consistent with the rest of VornRoom but have its own clear administrative identity.
+
+Preserve all existing modules:
+
+- Overview.
+- Analytics.
+- System Health.
+- Users.
+- Organizations.
+- Roles & RBAC.
+- Live Events.
+- Subscriptions.
+- Pricing & Plans.
+- Payments.
+- Coupons.
+- Announcements.
+- Support.
+- Security & Sessions.
+- Audit Logs.
+- Platform Settings.
+
+Create an improved navigation architecture with logical grouping:
+
+1. Overview & Telemetry.
+2. Identity & Organizations.
+3. Billing & Plans.
+4. Operations & Security.
+
+Redesign:
+
+- Global header.
+- Sidebar.
+- Search.
+- Date filters.
+- Data tables.
+- User management.
+- Organization management.
+- Role assignment.
+- Pricing forms.
+- Subscription management.
+- Payment information.
+- Security panels.
+- Audit logs.
+- Confirmation modals.
+- System-health indicators.
+
+Use data-dense interfaces that remain readable.
+
+Do not waste valuable screen space.
+
+Tables must support small displays through intentional transformation or controlled horizontal scrolling.
+
+Never weaken permissions or make administrative modules visible to unauthorized users.
+
+---
+
+# 9. LIVE CLASSROOM — EXTREMELY IMPORTANT
+
+The live classroom is one of the core features of VornRoom.
+
+It must be redesigned with a focus on clarity, speed, and accessibility.
+
+Preserve existing real-time functionality.
+
+Current live-room functionality includes:
+
+- Camera.
+- Microphone.
+- Screen sharing.
+- Video layouts.
+- Participant management.
+- Waiting room.
+- Room chat.
+- Private chat where enabled.
+- Q&A.
+- Polls.
+- Recording.
+- Whiteboard.
+- PDF presentation.
+- Shared files.
+- Breakout rooms.
+- Session controls.
+- Network status.
+- Room moderation.
+
+### Main classroom layout
+
+Create a professional classroom workspace.
+
+The layout should have:
+
+- Compact top header.
+- Session name.
+- Connection status.
+- Main presentation/video stage.
+- Participant video area.
+- Contextual side panel.
+- Bottom meeting toolbar.
+- Responsive media controls.
+
+The presentation stage must receive the most visual attention.
+
+Do not let decorative UI elements reduce the usable content area.
+
+### Video layouts
+
+Improve:
+
+- Grid view.
+- Speaker view.
+- Screen-sharing view.
+- Participant cards.
+- Active speaker indicator.
+- Connection indicators.
+- Camera-off states.
+- Microphone states.
+- Participant names.
+- Video overflow behavior.
+
+Support varying participant counts without destroying the layout.
+
+### Meeting toolbar
+
+Create a modern, compact and highly usable toolbar.
+
+Clearly distinguish:
+
+- Microphone.
+- Camera.
+- Screen sharing.
+- Participants.
+- Chat.
+- Q&A.
+- Polls.
+- Whiteboard.
+- Recording.
+- Settings.
+- Leave meeting.
+
+Destructive actions must be visually distinct and require appropriate confirmation.
+
+Buttons must have clear enabled, disabled, active and loading states.
+
+### Mobile classroom
+
+The mobile version requires special engineering.
+
+Do not simply shrink the desktop interface.
+
+Use:
+
+- A large presentation area.
+- Compact meeting controls.
+- A contextual bottom sheet or slide-over panel.
+- Readable participant tiles.
+- Touch-friendly controls.
+- Safe-area spacing.
+- Proper landscape handling.
+
+Ensure controls never overlap the presentation or become inaccessible.
+
+### Smart TV classroom
+
+Support keyboard and remote-control navigation.
+
+Use visible focus indicators, sufficient control size, predictable navigation order, and layouts readable from a distance.
+
+Do not make hover the only way to access an action.
+
+---
+
+# 10. PDF PRESENTATION AND WHITEBOARD UI
+
+Redesign the existing PDF presentation and whiteboard interface without breaking any real-time functionality.
+
+PDF presentation must continue supporting:
+
+- Opening shared PDF files.
+- Page navigation.
+- Synchronized page changes.
+- Pen.
+- Highlighter.
+- Text.
+- Shapes.
+- Arrows.
+- Eraser.
+- Undo.
+- Redo.
+- Laser pointer.
+- Live annotation synchronization.
+- Persistent annotation history.
+- Permissions.
+- Different screen sizes.
+
+Create a compact, professional annotation toolbar.
+
+The PDF document must remain the primary visual focus.
+
+On mobile:
+- Keep controls accessible.
+- Avoid unnecessary horizontal overflow.
+- Provide compact or scrollable toolbar controls.
+- Preserve readable annotation sizes.
+- Maintain document aspect ratio.
+
+Preserve the document-relative coordinate system.
+
+Never introduce coordinate distortion when the PDF is resized.
+
+Do not load PDF.js on public pages or unrelated dashboard routes.
+
+Load the PDF presentation rendering functionality only when a user actually opens a PDF.
+
+Preserve PostgreSQL persistence and WebSocket synchronization.
+
+---
+
+# 11. COMPLETE PUBLIC WEBSITE REDESIGN
+
+Redesign all public-facing routes:
+
+- `/`
+- `/classes`
+- `/webinars`
+- `/pricing`
+- `/help`
+- `/about`
+
+Create a cohesive marketing website.
+
+The landing page must be professional, lightweight, and conversion-oriented.
+
+Improve:
+
+- Header.
+- Navigation.
+- Hero.
+- Primary CTA.
+- Product overview.
+- Feature sections.
+- Use cases.
+- Benefits.
+- Pricing preview.
+- FAQ.
+- Contact area.
+- Footer.
+
+Keep content organized and avoid excessive long sections.
+
+Use existing VornRoom content and assets.
+
+Do not invent product claims, testimonials, user statistics, certifications, or integrations.
+
+### Pricing
+
+Create clear plan comparisons.
+
+Make pricing information easy to scan.
+
+Ensure plan selection and checkout still connect to real existing functionality.
+
+### Help
+
+Design an organized help center with:
+
+- Categories.
+- Search.
+- Article lists.
+- Clear reading layout.
+- Responsive navigation.
+
+### Authentication
+
+Completely redesign:
+
+- Login.
+- Registration.
+- Guest entry.
+- Password fields.
+- MFA.
+- Superadmin bootstrap and login where applicable.
+- Form validation.
+- Authentication errors.
+- Loading states.
+- Onboarding.
+
+Preserve local authentication, optional Google authentication, guest mode, and all existing security restrictions.
+
+Make the authentication experience consistent with the new design system.
+
+---
+
+# 12. PERFECT RESPONSIVE DESIGN — ALL SCREEN SIZES
+
+This is a mandatory requirement.
+
+The entire application must be responsive, not just the landing page.
+
+Support the following environments:
+
+### Mobile phones
+
+- 320 × 568
+- 360 × 640
+- 375 × 812
+- 390 × 844
+- 414 × 896
+- 430 × 932
+- Modern iPhone and Android screens.
+- Portrait and landscape.
+
+### Tablets
+
+- 600–800 CSS pixel widths.
+- 768 × 1024.
+- 820 × 1180.
+- 834 × 1194.
+- 1024 × 768.
+- iPad and Android tablets.
+- Portrait and landscape.
+
+### Laptops
+
+- 1280 × 720.
+- 1366 × 768.
+- 1440 × 900.
+- 1536 × 864.
+
+### Desktop monitors
+
+- 1600 × 900.
+- 1920 × 1080.
+- 2560 × 1440.
+- 3840 × 2160.
+
+### Ultra-wide screens
+
+- 2560 × 1080.
+- 3440 × 1440.
+- Other wide aspect ratios.
+
+### Smart TVs
+
+Support browser-based TV experiences where the browser supports the required web technologies.
+
+Prioritize:
+- Large readable text.
+- Remote-control navigation.
+- Visible focus states.
+- Large interactive targets.
+- Predictable navigation.
+- No hover-only functionality.
+- Proper viewing distance.
+- Appropriate video-stage sizing.
+
+### Responsive engineering rules
+
+Use:
+
+- CSS Grid.
+- Flexbox.
+- Fluid spacing.
+- `clamp()`.
+- `minmax()`.
+- Content-based breakpoints.
+- `min-width: 0` where needed.
+- `max-width` constraints.
+- Dynamic viewport units.
+- Safe-area insets.
+- Responsive image delivery.
+
+Avoid fixed-width layouts.
+
+Avoid fixed heights on content sections.
+
+Prevent horizontal overflow.
+
+Prevent overlapping controls.
+
+Prevent clipped menus and modals.
+
+Prevent tiny text and tiny clickable areas.
+
+Use approximately 44–48 CSS pixel minimum touch targets where practical.
+
+Do not build separate duplicated desktop and mobile applications.
+
+Create adaptable layouts using reusable components and responsive behavior.
+
+Test the entire application at the specified viewport sizes.
+
+---
+
+# 13. EXTREME PERFORMANCE OPTIMIZATION — HIGHEST PRIORITY
+
+I want VornRoom to be as lightweight and fast as technically possible without sacrificing any existing functionality.
+
+Performance is not a secondary concern.
+
+Treat it as a central engineering requirement.
+
+The application must feel fast on:
+
+- Low-end Android phones.
+- Older laptops.
+- Slow internet connections.
+- Devices with limited RAM.
+- Integrated GPUs.
+- Smart TV browsers.
+- High-end desktops.
+
+Study the existing performance reports before making changes.
+
+The project already has performance infrastructure in:
+
+`src/lib/performance.ts`
+
+Preserve and improve its adaptive performance tiers:
+
+- Ultra.
+- Low.
+- Balanced.
+- High.
+- Auto.
+
+Do not remove existing performance controls.
+
+## A. Initial load
+
+The public website must load with the smallest practical amount of JavaScript.
+
+Do not load unnecessary application modules before the user needs them.
+
+The initial public route must not load:
+
+- LiveRoom and WebRTC engine.
+- PDF.js.
+- Whiteboard engine.
+- Super Admin modules.
+- Organizer Dashboard modules.
+- ExcelJS.
+- Recording processing dependencies.
+- AI-related modules.
+- Firebase Authentication SDK unless authentication is actually needed.
+
+Use route-based and feature-based code splitting.
+
+Lazy-load heavy modules.
+
+Do not introduce large packages for simple visual features.
+
+## B. Dependency optimization
+
+Audit package.json and the actual dependency graph.
+
+Identify heavy dependencies and unnecessary imports.
+
+Do not replace working libraries without measurable benefit.
+
+Avoid importing entire libraries when individual modules are sufficient.
+
+Keep tree-shaking effective.
+
+Use dynamic imports for heavy features.
+
+Preserve the existing React, Vite and TypeScript architecture unless a measured technical reason requires change.
+
+Do not upgrade dependencies indiscriminately.
+
+## C. Rendering optimization
+
+Prevent unnecessary React re-renders.
+
+Pay special attention to:
+
+- AppContext.
+- OrganizerDashboard.
+- LiveRoom.
+- WhiteboardCanvas.
+- PdfPresentation.
+- SuperAdminConsole.
+
+Use appropriate:
+
+- React.memo.
+- useMemo.
+- useCallback.
+- Stable keys.
+- Isolated state.
+- Context separation when justified.
+- Virtualization for large lists.
+
+Do not blindly memoize everything.
+
+Optimize based on actual rendering costs.
+
+Avoid rebuilding large datasets when only one record changes.
+
+Do not fetch full room state for every individual WebSocket event.
+
+Preserve granular live updates.
+
+Avoid unnecessary state updates during video rendering.
+
+## D. Live room performance
+
+The live classroom must be especially optimized.
+
+Avoid unnecessary full-component re-renders when:
+
+- A participant joins.
+- A chat message arrives.
+- A poll changes.
+- A whiteboard stroke is received.
+- A participant's network status changes.
+
+Use localized state updates.
+
+Avoid repeated decryption and processing of the entire chat history when only one message arrives.
+
+Keep media tracks and peer connections properly cleaned up.
+
+Avoid excessive timers and polling.
+
+Use appropriate video rendering prioritization.
+
+Respect the existing adaptive device-performance model.
+
+Weak devices should use conservative media constraints and economical visual effects without losing essential functionality.
+
+Do not break WebRTC functionality during optimization.
+
+## E. CSS and visual effects
+
+This is especially important.
+
+Eliminate unnecessary continuous rendering costs.
+
+Avoid:
+
+- Large animated background orbs.
+- Excessive backdrop-filter usage.
+- Continuous blur animations.
+- Expensive full-screen shadows.
+- Excessive box shadows.
+- Unnecessary layout animations.
+- Permanent will-change declarations.
+- Heavy parallax effects.
+- Decorative animations that provide no functional value.
+
+Use simple surfaces, subtle borders, restrained shadows, and efficient CSS.
+
+On Ultra and Low performance profiles, remove expensive blur and decorative animations.
+
+Respect `prefers-reduced-motion`.
+
+Pause unnecessary animations when the document is hidden.
+
+Never sacrifice interaction clarity for visual effects.
+
+## F. Images and media
+
+Audit all image assets.
+
+Use WebP or AVIF where appropriate.
+
+Provide responsive image sizes.
+
+Use `srcset` and `sizes` where beneficial.
+
+Define image dimensions to prevent layout shifts.
+
+Lazy-load below-the-fold images.
+
+Use eager loading and appropriate fetch priority only for the actual critical hero image.
+
+Do not load unnecessarily large source images for small UI elements.
+
+Use optimized SVG or small raster logo assets.
+
+Do not add large decorative images.
+
+Keep video and media elements constrained to sensible dimensions.
+
+## G. Fonts
+
+Minimize the number of font families and weights.
+
+Maintain excellent Persian typography.
+
+Use a suitable Persian-first font and a compatible English font.
+
+Avoid unnecessary font files.
+
+Use font-display strategies that prevent invisible text.
+
+Use local or properly optimized font assets where available.
+
+Never degrade Persian readability to save a few kilobytes.
+
+## H. Network and caching
+
+Avoid unnecessary API requests.
+
+Avoid duplicate requests.
+
+Debounce search fields when appropriate.
+
+Cancel obsolete requests.
+
+Avoid fetching data for unvisited tabs.
+
+Keep existing API response contracts.
+
+Use appropriate caching for static assets.
+
+Do not cache sensitive user data incorrectly.
+
+Do not introduce aggressive caching that causes stale account or room information.
+
+Use compression and existing production delivery mechanisms appropriately.
+
+## I. Performance budgets
+
+Use these targets as engineering goals, not fabricated results:
+
+- Mobile Lighthouse Performance: target 90+.
+- Desktop Lighthouse Performance: target 95+.
+- Mobile LCP: target at or below 2.5 seconds.
+- CLS: target below 0.1.
+- Lab TBT: target below 200 ms.
+- No unnecessary heavy application bundles on initial public load.
+- No live-room engine on marketing pages.
+- No PDF engine before PDF presentation is opened.
+- No repeated large-scale re-rendering during live collaboration.
+
+Target approximately:
+- Initial public critical JavaScript: at most 180 KB gzip where practical.
+- Dashboard route-specific JavaScript: at most 40 KB gzip.
+- Live-room route-specific JavaScript: at most 60 KB gzip.
+- PDF rendering code: loaded only when needed.
+
+These are targets to measure, not permission to delete useful functionality.
+
+Report actual results separately from targets.
+
+---
+
+# 14. RESPONSIVE TYPOGRAPHY AND INFORMATION HIERARCHY
+
+Create a consistent typography scale.
+
+Use fluid typography where appropriate.
+
+Maintain readable hierarchy for:
+
+- Page titles.
+- Section titles.
+- Card titles.
+- Body text.
+- Descriptions.
+- Labels.
+- Metadata.
+- Table information.
+- Buttons.
+
+Persian text must render naturally.
+
+RTL must be correct in all components.
+
+Do not simply apply `direction: rtl` globally and assume all layouts will work.
+
+Review:
+
+- Icons with directional meaning.
+- Arrows.
+- Breadcrumbs.
+- Previous and next controls.
+- Input alignment.
+- Dropdown alignment.
+- Sidebar positioning.
+- Tables.
+- Numbers.
+- Dates.
+- Modal placement.
+- Mixed Persian and English content.
+
+Use logical CSS properties such as `margin-inline`, `padding-inline`, `inset-inline-start`, and `border-inline-start`.
+
+The English layout must be equally polished.
+
+Switching locale must never break the layout.
+
+---
+
+# 15. ACCESSIBILITY AND INTERACTION QUALITY
+
+Implement high-quality accessibility.
+
+Requirements:
+
+- Semantic HTML.
+- Keyboard navigation.
+- Clear focus indicators.
+- Proper labels.
+- ARIA labels where needed.
+- Accessible modals.
+- Escape-to-close behavior.
+- Focus management.
+- Screen-reader-friendly status messages.
+- Proper contrast.
+- Reduced-motion support.
+- Keyboard-accessible dropdowns.
+- No color-only status communication.
+
+All important controls must work with keyboard and touch.
+
+Use proper button elements for actions.
+
+Do not use clickable divs when buttons are appropriate.
+
+Every icon-only button must have an accessible label and tooltip where useful.
+
+---
+
+# 16. EVERY INTERACTIVE ELEMENT MUST WORK
+
+This is a strict requirement.
+
+Audit every visible interactive element.
+
+For every:
+
+- Button.
+- Link.
+- Navigation item.
+- Dropdown.
+- Tab.
+- Toggle.
+- Search box.
+- Filter.
+- Modal trigger.
+- Form.
+- Table action.
+- File action.
+- Toolbar action.
+
+Verify that its action is connected to a real application function.
+
+Never create decorative buttons that do nothing.
+
+Never leave placeholder links.
+
+Never create fake loading states.
+
+Never show success messages when an operation failed.
+
+Preserve existing loading, error, validation, and permission behavior.
+
+Use consistent feedback patterns.
+
+Destructive actions must have clear confirmation.
+
+Prevent duplicate submissions when necessary.
+
+---
+
+# 17. CONSISTENT UX STATES
+
+Every data-driven module must have well-designed:
+
+1. Loading state.
+2. Success state.
+3. Empty state.
+4. Error state.
+5. Disabled state.
+6. Permission-denied state.
+7. Offline or reconnecting state where relevant.
+
+Do not make users stare at blank pages while data loads.
+
+Use lightweight skeletons.
+
+Avoid layout shifts when content arrives.
+
+Use meaningful empty states with appropriate next actions.
+
+Do not display placeholder values that could be mistaken for real data.
+
+---
+
+# 18. IMPLEMENTATION ARCHITECTURE
+
+Organize the frontend into reusable, maintainable layers.
+
+Suggested structure:
+
+src/
+  components/
+    ui/
+    layout/
+    navigation/
+    forms/
+    feedback/
+    overlays/
+    dashboard/
+    classroom/
+    whiteboard/
+    pdf/
+    public/
+    admin/
+  context/
+  hooks/
+  lib/
+  shared/
+  pages/
+
+This is a suggested organization, not an instruction to move every file unnecessarily.
+
+Reuse existing stable components when appropriate.
+
+Avoid excessive abstraction.
+
+Keep components focused.
+
+Keep application logic separate from presentation when beneficial.
+
+Create a clear design token system.
+
+Avoid giant components containing unrelated UI logic.
+
+Do not create hundreds of tiny files without a meaningful reason.
+
+Do not duplicate the same UI logic across different sections.
+
+Use TypeScript properly.
+
+Avoid introducing `any` where practical.
+
+Preserve existing interfaces and API types.
+
+---
+
+# 19. TESTING AND VALIDATION
+
+After implementing the redesign, verify the entire project.
+
+Run:
+
+`npm run lint`
+
+`npm run build`
+
+Run relevant existing tests.
+
+Fix all new TypeScript errors.
+
+Fix all new build errors.
+
+Check the browser console for errors.
+
+Check network requests.
+
+Check all primary routes.
+
+### Required route testing
+
+- `/`
+- `/classes`
+- `/webinars`
+- `/pricing`
+- `/help`
+- `/about`
+- `/dashboard`
+- `/room/:sessionId`
+- `/super-admin`
+
+Test the relevant authentication and authorization scenarios.
+
+### Responsive testing
+
+Test all major pages at:
+
+- 320px.
+- 360px.
+- 390px.
+- 430px.
+- 768px.
+- 820px.
+- 1024px.
+- 1280px.
+- 1366px.
+- 1440px.
+- 1920px.
+- 2560px.
+
+Test portrait and landscape.
+
+Also test keyboard navigation and reduced motion.
+
+### Critical feature regression testing
+
+Ensure that:
+
+- Login works.
+- Registration works.
+- Guest mode works.
+- Organization switching works.
+- Dashboard navigation works.
+- Session creation works.
+- Invitation actions work.
+- User permissions work.
+- Billing and checkout remain operational.
+- Super Admin access remains protected.
+- Live room joins correctly.
+- Camera and microphone controls work.
+- Remote video playback remains functional.
+- Chat works.
+- Q&A works.
+- Polls work.
+- Participant moderation works.
+- Screen sharing works.
+- Breakout rooms work.
+- Recording controls work.
+- Whiteboard works.
+- PDF uploads work.
+- PDF presentation works.
+- PDF annotations synchronize across participants.
+- Existing data remains correctly displayed.
+
+Do not claim tests passed unless they were actually executed.
+
+If an external service, production database, device, or environment is unavailable, explicitly identify the unverified behavior.
+
+---
+
+# 20. VISUAL QUALITY CONTROL
+
+Do not stop after making the application technically functional.
+
+Review every page visually.
+
+Check:
+
+- Spacing consistency.
+- Alignment.
+- Typography.
+- Responsive behavior.
+- Button hierarchy.
+- Visual density.
+- Empty states.
+- Sidebar proportions.
+- Table overflow.
+- Modal sizing.
+- Color contrast.
+- RTL/LTR positioning.
+- Video layout.
+- PDF toolbar.
+- Loading indicators.
+
+Fix inconsistencies.
+
+Every page should feel like it belongs to the same professionally designed product.
+
+The interface must look intentional at every screen size.
+
+Do not use random styling decisions.
+
+---
+
+# 21. STRICT EXECUTION WORKFLOW
+
+Work through these phases.
+
+### PHASE 1 — Repository Audit
+
+Read the complete frontend architecture.
+
+Map all routes, components, features, design tokens, and existing functionality.
+
+Identify duplicated styles, inconsistent components, and performance bottlenecks.
+
+### PHASE 2 — Design System
+
+Build the new unified design system.
+
+Create reusable buttons, inputs, cards, navigation patterns, modals, notifications, typography, surfaces, and responsive tokens.
+
+### PHASE 3 — Application Shell
+
+Completely redesign:
+- Global application shell.
+- Public header.
+- Dashboard sidebar.
+- Super Admin sidebar.
+- Responsive navigation.
+- Page headers.
+- Global overlays.
+
+### PHASE 4 — Public Website
+
+Redesign all public pages and authentication.
+
+### PHASE 5 — Organizer Dashboard
+
+Redesign all eight organization dashboard modules.
+
+### PHASE 6 — Super Admin
+
+Redesign the complete platform control center and its modules.
+
+### PHASE 7 — Live Classroom
+
+Redesign the video stage, media controls, contextual panels, toolbar, whiteboard, PDF presentation, and responsive behavior.
+
+### PHASE 8 — Extreme Optimization
+
+Profile the new implementation.
+
+Remove unnecessary work, reduce bundles, lazy-load heavy modules, optimize rendering and assets, and preserve the adaptive performance engine.
+
+### PHASE 9 — Complete Validation
+
+Run type checking, production build, route checks, responsive checks, and functional regression checks.
+
+Fix issues before considering the task complete.
+
+---
+
+# 22. ABSOLUTE RULES
+
+1. Do not remove existing features.
+2. Do not replace real data with mock data.
+3. Do not break backend integrations.
+4. Do not change API contracts.
+5. Do not weaken authentication.
+6. Do not weaken permissions.
+7. Do not break WebSocket events.
+8. Do not break WebRTC.
+9. Do not break PDF synchronization.
+10. Do not break PostgreSQL persistence.
+11. Do not introduce unnecessary dependencies.
+12. Do not introduce heavy animation libraries or effects.
+13. Do not create inconsistent button styles.
+14. Do not leave nonfunctional controls.
+15. Do not design only for desktop.
+16. Do not sacrifice small-screen usability.
+17. Do not sacrifice Persian typography.
+18. Do not sacrifice accessibility.
+19. Do not perform an incomplete superficial redesign.
+20. Do not claim performance improvements without measurements.
+
+If you encounter a trade-off, prioritize:
+
+**Functionality → Performance → Accessibility → Usability → Visual polish.**
+
+The result must be production-oriented.
+
+---
+
+# 23. FINAL DELIVERY REQUIREMENTS
+
+At completion, provide:
+
+1. A summary of the complete frontend redesign.
+2. All changed and newly created files.
+3. A summary of the new design system.
+4. A summary of the new dashboard and Super Admin navigation.
+5. A summary of mobile, tablet, desktop, and TV adaptations.
+6. A list of performance optimizations.
+7. Before-and-after production bundle measurements.
+8. Actual Lighthouse measurements, clearly identified as lab results.
+9. TypeScript check results.
+10. Production build results.
+11. Functional regression test results.
+12. Remaining limitations or unverified cases.
+
+Do not stop at producing a visual concept or a design proposal.
+
+Actually implement the redesign inside the existing repository.
+
+Do not merely tell me which files I should edit.
+
+Modify the project files directly, preserve existing functionality, and deliver a complete, consistent, production-ready frontend transformation.
+
+## FINAL PRODUCT VISION
+
+VornRoom should feel like a premium global SaaS platform.
+
+It should be visually clean, extremely fast, intuitive, responsive, elegant, and technically disciplined.
+
+Every page should feel carefully designed.
+
+Every navigation action should feel natural.
+
+Every button should have a purpose.
+
+Every layout should adapt intelligently.
+
+Every unnecessary byte and rendering operation should be questioned.
+
+The final result should be noticeably more polished, substantially lighter, and much easier to use than the current application.
+
+**Build the best possible VornRoom frontend without breaking the product behind it.**

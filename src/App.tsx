@@ -93,7 +93,7 @@ const AppRouter: React.FC = () => {
     }
     return (
       <>
-        <LiveRoom sessionId={sessionId} onOpenAuth={openAuth} />
+        <LiveRoom key={sessionId} sessionId={sessionId} onOpenAuth={openAuth} />
         {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
       </>
     );

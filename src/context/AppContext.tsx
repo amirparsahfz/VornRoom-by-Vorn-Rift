@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { authFetch, setMemorySessionToken } from '../lib/authClient.ts';
-import { logOut as firebaseLogOut, signInWithGoogle } from '../lib/firebase.ts';
 import type { Locale, ThemeMode } from '../shared/i18n.ts';
 import type {
   AnnouncementItem,
@@ -392,6 +391,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signIn = async (): Promise<boolean> => {
     setAuthError(null);
     try {
+      const { signInWithGoogle } = await import('../lib/firebase.ts');
       const idToken = await signInWithGoogle();
       if (!idToken) return false;
       const resp = await authFetch('/api/auth/oauth/firebase', {
@@ -419,7 +419,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signOut = async () => {
     await authFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    await firebaseLogOut().catch(() => {});
+    await import('../lib/firebase.ts').then((m) => m.logOut()).catch(() => {});
     setMemorySessionToken(null);
     setProfile(null);
     setOrganizations([]);
@@ -428,7 +428,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signOutAll = async () => {
     await authFetch('/api/auth/logout-all', { method: 'POST' }).catch(() => {});
-    await firebaseLogOut().catch(() => {});
+    await import('../lib/firebase.ts').then((m) => m.logOut()).catch(() => {});
     setMemorySessionToken(null);
     setProfile(null);
     setOrganizations([]);

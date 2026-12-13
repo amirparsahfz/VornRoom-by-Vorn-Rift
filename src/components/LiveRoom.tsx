@@ -1,40 +1,31 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChart2,
-  Check,
   CheckCircle2,
-  Clipboard,
   FileText,
-  Globe,
   Hand,
-  HelpCircle,
   KeyRound,
   LayoutGrid,
   Lock,
-  LogOut,
-  MessageSquare,
   Mic,
   MicOff,
-  Monitor,
-  MonitorUp,
-  Moon,
   PenTool,
-  Radio,
-  ShieldCheck,
-  SlidersHorizontal,
-  Smile,
-  Sparkles,
-  Sun,
-  Users,
+  Sliders,
   Video,
   VideoOff,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { authFetch } from '../lib/authClient.ts';
 import { getPerformanceTier } from '../lib/performance.ts';
+import {
+  clampWorkspaceWidths,
+  createPresetLayoutConfig,
+  LAYOUT_PRESETS,
+  type LayoutPresetId,
+  loadPersonalLayoutConfig,
+  type PersonalRoomLayoutConfig,
+  savePersonalLayoutConfig,
+} from '../lib/roomLayout.ts';
 import {
   computeSessionTransportCode,
   decryptRoomText,
@@ -50,7 +41,8 @@ import {
   type WebRtcEngineDiagnostics,
   WebRtcRoomEngine,
 } from '../lib/webrtcManager.ts';
-import { COPY, formatDuration, formatNumber } from '../shared/i18n.ts';
+import { isPlatformAdminRole } from '../shared/capabilities.ts';
+import { COPY } from '../shared/i18n.ts';
 import type {
   BreakoutRoomItem,
   ChatMsg,
@@ -66,14 +58,16 @@ import type {
 } from '../shared/types.ts';
 import type { LocalPdfViewState } from './PdfPresentation.tsx';
 import type { BoardShape } from './WhiteboardCanvas.tsx';
-import { VornLogoIcon } from './VornLogoIcon.tsx';
 import { Button, Card, ConfirmDialog, FormField, Modal, PasswordInput, Select, StatusBadge } from './ui/index.ts';
-import {
-  ConnectionDiagnosticsPanel,
-  type RemoteAudioPlaybackTelemetry,
-  type RemoteVideoRenderTelemetry,
-  type SignalingHealthSummary,
+import type {
+  RemoteAudioPlaybackTelemetry,
+  RemoteVideoRenderTelemetry,
+  SignalingHealthSummary,
 } from './classroom/ConnectionDiagnosticsPanel.tsx';
+import { ParticipantTile } from './classroom/ParticipantTile.tsx';
+import { PersonalLayoutEditor } from './classroom/PersonalLayoutEditor.tsx';
+import { RemoteAudio } from './classroom/RemoteMediaRenderers.tsx';
+import { RoomControlBar } from './classroom/RoomControlBar.tsx';
 import {
   PreJoinLobby,
   RoomKickedScreen,
@@ -82,6 +76,7 @@ import {
   RoomWaitingLobby,
 } from './classroom/RoomLobby.tsx';
 import { RoomSidePanel } from './classroom/RoomSidePanel.tsx';
+import { RoomTopBar } from './classroom/RoomTopBar.tsx';
 import type { AiArtifactRecord, FloatingReaction, RoomAsset, RoomInfo, SidePanel, StageTab } from './classroom/types.ts';
 
 const LazyWhiteboardCanvas = React.lazy(() =>
@@ -89,6 +84,9 @@ const LazyWhiteboardCanvas = React.lazy(() =>
 );
 const LazyPdfPresentation = React.lazy(() =>
   import('./PdfPresentation.tsx').then((m) => ({ default: m.PdfPresentation })),
+);
+const LazyConnectionDiagnosticsPanel = React.lazy(() =>
+  import('./classroom/ConnectionDiagnosticsPanel.tsx').then((m) => ({ default: m.ConnectionDiagnosticsPanel })),
 );
 
 function pickRecorderMime(candidates: string[]): string | undefined {
@@ -226,7 +224,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const [selectedSpeakerId, setSelectedSpeakerId] = useState('');
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
-  const [netQuality, setNetQuality] = useState<{ downKbps: number | null; rttMs: number | null; lossPct: number | null } | null>(null);
   const [speakingKey, setSpeakingKey] = useState<string | null>(null);
   const [deviceWarning, setDeviceWarning] = useState('');
   const [audioOnly, setAudioOnly] = useState(false);
@@ -259,21 +256,62 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   // UI & controls
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'reconnecting' | 'disconnected'>('disconnected');
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [showDeviceSettings, setShowDeviceSettings] = useState(false);
+  const canViewDiagnostics = Boolean(
+    profile && !isGuest && isPlatformAdminRole(profile.platformRole, profile.isSuperAdmin),
+  );
+  const canViewDiagnosticsRef = useRef(canViewDiagnostics);
+  canViewDiagnosticsRef.current = canViewDiagnostics;
   const [stageTab, setStageTab] = useState<StageTab>('video');
-  const [layoutMode, setLayoutMode] = useState<'speaker' | 'grid'>('grid');
-  const [sidePanel, setSidePanel] = useState<SidePanel>('participants');
+  // Personal Local-Only Workspace Layout Customization
+  const layoutScopeKey = useMemo(() => (profile?.id ? `u_${profile.id}` : 'guest'), [profile?.id]);
+  const [personalLayout, setPersonalLayout] = useState<PersonalRoomLayoutConfig>(() =>
+    loadPersonalLayoutConfig(profile?.id ? `u_${profile.id}` : 'guest'),
+  );
+  const [layoutMode, setLayoutMode] = useState<'speaker' | 'grid'>(() =>
+    LAYOUT_PRESETS[loadPersonalLayoutConfig(profile?.id ? `u_${profile.id}` : 'guest').preset].videoMode,
+  );
+  const [sidePanel, setSidePanel] = useState<SidePanel>(null);
   const [micEnabled, setMicEnabled] = useState(true);
   const [camEnabled, setCamEnabled] = useState(true);
   const [screenSharing, setScreenSharing] = useState(false);
-  const [showReactionsMenu, setShowReactionsMenu] = useState(false);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [roomNotice, setRoomNotice] = useState('');
   const [breakoutBanner, setBreakoutBanner] = useState('');
   const [confirmEndModal, setConfirmEndModal] = useState(false);
   const [endingSession, setEndingSession] = useState(false);
   const [kickedMessage, setKickedMessage] = useState('');
+
+  const [customizeLayoutMode, setCustomizeLayoutMode] = useState(false);
+  const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
+  const workspaceRowRef = useRef<HTMLDivElement | null>(null);
+  const [workspaceWidthPx, setWorkspaceWidthPx] = useState(1280);
+
+  useEffect(() => {
+    const loaded = loadPersonalLayoutConfig(layoutScopeKey);
+    setPersonalLayout(loaded);
+    setLayoutMode(LAYOUT_PRESETS[loaded.preset].videoMode);
+  }, [layoutScopeKey]);
+
+  const updatePersonalLayout = useCallback(
+    (updater: PersonalRoomLayoutConfig | ((prev: PersonalRoomLayoutConfig) => PersonalRoomLayoutConfig)) => {
+      setPersonalLayout((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        return savePersonalLayoutConfig(layoutScopeKey, next);
+      });
+    },
+    [layoutScopeKey],
+  );
+
+  const handleApplyLayoutPreset = useCallback(
+    (presetId: LayoutPresetId) => {
+      const next = savePersonalLayoutConfig(layoutScopeKey, createPresetLayoutConfig(presetId));
+      setPersonalLayout(next);
+      setLayoutMode(LAYOUT_PRESETS[next.preset].videoMode);
+    },
+    [layoutScopeKey],
+  );
 
   // Active stage shared file & Independent / Follow Presenter state
   const [activeFilePreview, setActiveFilePreview] = useState<{ asset: RoomAsset; url: string } | null>(null);
@@ -340,6 +378,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
+  const heartbeatTimerRef = useRef<number | null>(null);
+  const explicitLeaveRef = useRef(false);
+  const leavingRef = useRef(false);
   const rtcEngineRef = useRef<WebRtcRoomEngine | null>(null);
   const remoteAudioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const blockedRemoteAudioRef = useRef<Set<string>>(new Set());
@@ -347,24 +388,73 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const iceServersReadyRef = useRef(false);
   const pendingRemoteSignalsRef = useRef<Array<{ fromKey: string; signal: RoomRtcSignal }>>([]);
   const [iceServersReady, setIceServersReady] = useState(false);
+  const [roomStateReady, setRoomStateReady] = useState(false);
+  const activeRoomTokenRef = useRef<string | null>(null);
+  activeRoomTokenRef.current = roomToken;
   const [iceDiagnostics, setIceDiagnostics] = useState<IceServerDiagnostics | null>(null);
   const [signalingStatus, setSignalingStatus] = useState<SignalingHealthSummary | null>(null);
   const [webrtcDiagnostics, setWebrtcDiagnostics] = useState<WebRtcEngineDiagnostics | null>(null);
   const [remoteAudioTelemetry, setRemoteAudioTelemetry] = useState<Record<string, RemoteAudioPlaybackTelemetry>>({});
   const [remoteVideoTelemetry, setRemoteVideoTelemetry] = useState<Record<string, RemoteVideoRenderTelemetry>>({});
   const meKeyRef = useRef('');
+  const localRoomSessionIdRef = useRef('');
+  const hasConnectedWsOnceRef = useRef(false);
+  const participantsRef = useRef<RoomParticipant[]>([]);
+  participantsRef.current = participants;
   const [peerEpoch, setPeerEpoch] = useState(0);
   const stateRefreshTimerRef = useRef<number | null>(null);
   const latestMediaStatesRef = useRef<
-    Record<string, { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }>
+    Record<
+      string,
+      {
+        isOnline: boolean;
+        audioEnabled: boolean;
+        videoEnabled: boolean;
+        screenSharing: boolean;
+        roomSessionId?: string;
+        connGen?: number;
+      }
+    >
   >({});
   const inRoomMediaInitAttemptedRef = useRef(false);
+  const mediaInitGenerationRef = useRef(0);
   const targetVideoKbpsRef = useRef(videoBitrateCapForDevice());
   const healthyStatsRef = useRef(0);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const roomNoticeTimerRef = useRef<number | null>(null);
   const latestMediaRef = useRef({ micEnabled: true, camEnabled: true, audioOnly: false, screenSharing: false });
+  const watchedAudioTracksRef = useRef(new WeakSet<MediaStreamTrack>());
+  const watchLocalAudioTrack = useCallback((track: MediaStreamTrack) => {
+    if (watchedAudioTracksRef.current.has(track)) return;
+    watchedAudioTracksRef.current.add(track);
+    track.addEventListener('ended', () => {
+      // Ignore events from tracks that have already been replaced or removed.
+      if (!localStreamRef.current?.getAudioTracks().includes(track)) return;
+      setMicEnabled(false);
+      latestMediaRef.current = { ...latestMediaRef.current, micEnabled: false };
+      const ws = wsRef.current;
+      if (ws?.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({
+            event: 'media:state',
+            payload: {
+              audioEnabled: false,
+              videoEnabled: latestMediaRef.current.camEnabled && !latestMediaRef.current.audioOnly,
+              screenSharing: latestMediaRef.current.screenSharing,
+            },
+          }));
+        } catch {
+          // The next websocket state reconciliation will publish the current media state.
+        }
+      }
+      const message = isFaRef.current
+        ? 'اتصال میکروفون قطع شد. برای فعال‌سازی دوباره، میکروفون را روشن کنید.'
+        : 'Microphone track ended. Turn the microphone on to reconnect it.';
+      setDeviceWarning(message);
+    }, { once: true });
+  }, []);
+  const stageContextRef = useRef<{ stageTab: StageTab; tileCount: number }>({ stageTab: 'video', tileCount: 1 });
   const isFaRef = useRef(isFa);
   const sessionIdRef = useRef(sessionId);
   const roomFetchRef = useRef<((url: string, init?: RequestInit) => Promise<Response>) | null>(null);
@@ -466,6 +556,62 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     setRoomNotice(msg);
     if (roomNoticeTimerRef.current) window.clearTimeout(roomNoticeTimerRef.current);
     roomNoticeTimerRef.current = window.setTimeout(() => setRoomNotice(''), 4500);
+  }, []);
+
+  const getRtcEngine = useCallback((): WebRtcRoomEngine => {
+    if (!rtcEngineRef.current) {
+      rtcEngineRef.current = new WebRtcRoomEngine({
+        sendWsSignal: (targetKey, signal, signalId) => {
+          const ws = wsRef.current;
+          if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+          try {
+            ws.send(JSON.stringify({ event: 'webrtc:signal', payload: { targetKey, signal, signalId } }));
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        onRemoteStreamChange: (targetKey, stream) => {
+          setRemoteStreams((prev) => {
+            if (!stream) {
+              if (!prev[targetKey]) return prev;
+              const copy = { ...prev };
+              delete copy[targetKey];
+              return copy;
+            }
+            return { ...prev, [targetKey]: stream };
+          });
+        },
+        onPeerDiagnosticsUpdated: (snapshot) => {
+          setWebrtcDiagnostics(snapshot);
+        },
+        onRecoveryExhausted: () => {
+          console.warn('[LiveRoom] Peer media connection recovery exhausted after retries.');
+          if (canViewDiagnosticsRef.current) {
+            setRoomNotice(
+              isFaRef.current
+                ? 'ارتباط صوتی/تصویری با یکی از شرکت‌کنندگان برقرار نشد. وضعیت TURN و شبکه را در عیب‌یابی بررسی کنید.'
+                : 'Media connection to a participant failed after retries. Open Diagnostics to verify TURN/network.',
+            );
+          }
+        },
+        onRefreshIceServers: async () => {
+          const fetcher = roomFetchRef.current;
+          if (!fetcher) return null;
+          const resp = await fetcher(`/api/rooms/${sessionIdRef.current}/ice-servers`).catch(() => null);
+          if (!resp || !resp.ok) return null;
+          const data = await resp.json().catch(() => null);
+          if (data?.diagnostics) setIceDiagnostics(data.diagnostics as IceServerDiagnostics);
+          if (data?.signaling) setSignalingStatus(data.signaling as SignalingHealthSummary);
+          if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+            iceServersRef.current = data.iceServers as RTCIceServer[];
+            return iceServersRef.current;
+          }
+          return null;
+        },
+      });
+    }
+    return rtcEngineRef.current;
   }, []);
 
   const registerRemoteAudioElement = useCallback((participantKey: string, element: HTMLAudioElement | null) => {
@@ -647,6 +793,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       const mediaFlags = latestMediaRef.current;
       acquired.getAudioTracks().forEach((tr) => {
         tr.enabled = mediaFlags.micEnabled;
+        watchLocalAudioTrack(tr);
       });
       acquired.getVideoTracks().forEach((tr) => {
         tr.enabled = mediaFlags.camEnabled && !mediaFlags.audioOnly;
@@ -700,13 +847,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       if (rafId) cancelAnimationFrame(rafId);
       if (audioCtx) void audioCtx.close();
     };
-  }, [roomToken, selectedMicId, selectedCamId, audioOnly, isFa]);
+  }, [roomToken, selectedMicId, selectedCamId, audioOnly, isFa, watchLocalAudioTrack]);
 
   useEffect(() => {
-    if (roomToken && localVideoRef.current && localStreamRef.current) {
-      if (localVideoRef.current.srcObject !== localStreamRef.current) {
-        localVideoRef.current.srcObject = localStreamRef.current;
+    const el = localVideoRef.current;
+    if (!el) return;
+    if (roomToken && camEnabled && !audioOnly && localStreamRef.current?.getVideoTracks().some((t) => t.readyState === 'live')) {
+      if (el.srcObject !== localStreamRef.current) {
+        el.srcObject = localStreamRef.current;
       }
+    } else if (el.srcObject !== null) {
+      el.srcObject = null;
     }
   }, [roomToken, stageTab, camEnabled, audioOnly, participants.length]);
 
@@ -724,16 +875,44 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     }
   }, [chatMsgs.length, sidePanel]);
 
+  // Measure workspace row for layout clamping & responsive grid
   useEffect(() => {
-    if (!session?.startedAt) return;
-    const updateClock = () => {
-      const startMs = new Date(session.startedAt).getTime();
-      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    const host = workspaceRowRef.current;
+    if (!host) return;
+    const measure = () => {
+      const rect = host.getBoundingClientRect();
+      if (rect.width > 0) setWorkspaceWidthPx(rect.width);
     };
-    updateClock();
-    const id = window.setInterval(updateClock, 1000);
-    return () => window.clearInterval(id);
-  }, [session?.startedAt]);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [roomToken, waitingInLobby]);
+
+  // Hardware release on unexpected tab/page close without invoking explicit /leave (triggers 15s grace window)
+  useEffect(() => {
+    if (!roomToken) return;
+    const handlePageHide = () => {
+      localStreamRef.current?.getTracks().forEach((tr) => {
+        try {
+          tr.stop();
+        } catch {
+          // ignore
+        }
+      });
+      screenStreamRef.current?.getTracks().forEach((tr) => {
+        try {
+          tr.stop();
+        } catch {
+          // ignore
+        }
+      });
+      recordingFallbackStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+      aiStandaloneStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [roomToken]);
 
   const roomFetch = useCallback(
     async (url: string, init: RequestInit = {}) => {
@@ -784,20 +963,24 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   );
 
   const loadRoomState = useCallback(async () => {
-    if (!roomToken) return;
+    const requestToken = roomToken;
+    if (!requestToken) return;
     try {
       const resp = await roomFetch(`/api/rooms/${sessionId}/state`);
+      if (activeRoomTokenRef.current !== requestToken) return;
       if (resp.status === 403) {
         setKickedMessage(isFa ? 'میزبان دسترسی شما به این اتاق را مسدود کرد.' : 'Your access to this room was revoked.');
         return;
       }
       if (!resp.ok) return;
       const data = await resp.json();
+      if (activeRoomTokenRef.current !== requestToken) return;
       if (data.waiting) {
         setWaitingInLobby(true);
         setSession(data.session);
         setOrgMeta(data.organization);
         setMe(data.me);
+        setRoomStateReady(true);
         return;
       }
       setWaitingInLobby(false);
@@ -805,6 +988,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       syncAuthoritativePresentation(data.session, false);
       setOrgMeta(data.organization);
       setMe(data.me);
+      if (data.me?.roomSessionId && data.me.roomSessionId !== localRoomSessionIdRef.current) {
+        localRoomSessionIdRef.current = data.me.roomSessionId;
+        getRtcEngine().setLocalRoomSessionId(data.me.roomSessionId);
+      }
       const incomingParticipants = (data.participants || []) as RoomParticipant[];
       const cachedStates = latestMediaStatesRef.current;
       setParticipants(
@@ -816,6 +1003,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           return p;
         }),
       );
+      setRoomStateReady(true);
       setWbOps(data.whiteboardOps || []);
       setChatMsgs(data.chat || []);
       setQaList(data.qa || []);
@@ -827,7 +1015,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     } catch (err) {
       console.error('loadRoomState error:', err);
     }
-  }, [roomToken, roomFetch, sessionId, isFa, syncAuthoritativePresentation]);
+  }, [roomToken, roomFetch, sessionId, isFa, syncAuthoritativePresentation, getRtcEngine]);
 
   const activePresentationAsset = useMemo(
     () => assets.find((asset) => asset.id === session?.activeDocumentAssetId && asset.mimeType === 'application/pdf') ?? null,
@@ -864,59 +1052,6 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     roomFetchRef.current = roomFetch;
   }, [roomFetch]);
 
-  const getRtcEngine = useCallback((): WebRtcRoomEngine => {
-    if (!rtcEngineRef.current) {
-      rtcEngineRef.current = new WebRtcRoomEngine({
-        sendWsSignal: (targetKey, signal, signalId) => {
-          const ws = wsRef.current;
-          if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-          try {
-            ws.send(JSON.stringify({ event: 'webrtc:signal', payload: { targetKey, signal, signalId } }));
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        onRemoteStreamChange: (targetKey, stream) => {
-          setRemoteStreams((prev) => {
-            if (!stream) {
-              if (!prev[targetKey]) return prev;
-              const copy = { ...prev };
-              delete copy[targetKey];
-              return copy;
-            }
-            return { ...prev, [targetKey]: stream };
-          });
-        },
-        onPeerDiagnosticsUpdated: (snapshot) => {
-          setWebrtcDiagnostics(snapshot);
-        },
-        onRecoveryExhausted: () => {
-          setRoomNotice(
-            isFaRef.current
-              ? 'ارتباط صوتی/تصویری با یکی از شرکت‌کنندگان برقرار نشد. وضعیت TURN و شبکه را در عیب‌یابی بررسی کنید.'
-              : 'Media connection to a participant failed after retries. Open Diagnostics to verify TURN/network.',
-          );
-        },
-        onRefreshIceServers: async () => {
-          const fetcher = roomFetchRef.current;
-          if (!fetcher) return null;
-          const resp = await fetcher(`/api/rooms/${sessionIdRef.current}/ice-servers`).catch(() => null);
-          if (!resp || !resp.ok) return null;
-          const data = await resp.json().catch(() => null);
-          if (data?.diagnostics) setIceDiagnostics(data.diagnostics as IceServerDiagnostics);
-          if (data?.signaling) setSignalingStatus(data.signaling as SignalingHealthSummary);
-          if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
-            iceServersRef.current = data.iceServers as RTCIceServer[];
-            return iceServersRef.current;
-          }
-          return null;
-        },
-      });
-    }
-    return rtcEngineRef.current;
-  }, []);
-
   useEffect(() => {
     const key = me?.participantKey ?? '';
     meKeyRef.current = key;
@@ -934,12 +1069,19 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     getRtcEngine().setE2eeKey(e2eeKey);
   }, [e2eeKey, getRtcEngine]);
 
-  // WebSocket lifecycle with bounded exponential retry
   useEffect(() => {
-    if (!roomToken) return;
+    setRoomStateReady(false);
+    if (!roomToken) {
+      setParticipants([]);
+      latestMediaStatesRef.current = {};
+      return;
+    }
     let closedByUser = false;
+    explicitLeaveRef.current = false;
+    hasConnectedWsOnceRef.current = false;
 
     const connectWs = () => {
+      if (explicitLeaveRef.current || closedByUser) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const url = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(roomToken)}`;
       setWsStatus(reconnectAttemptRef.current > 0 ? 'reconnecting' : 'connecting');
@@ -947,12 +1089,26 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       wsRef.current = ws;
       let hasReconciledMediaState = false;
 
+      if (heartbeatTimerRef.current) {
+        window.clearInterval(heartbeatTimerRef.current);
+        heartbeatTimerRef.current = null;
+      }
+
       ws.onopen = () => {
+        const wasReconnect = hasConnectedWsOnceRef.current || reconnectAttemptRef.current > 0;
+        hasConnectedWsOnceRef.current = true;
         reconnectAttemptRef.current = 0;
         setWsStatus('connected');
         const engine = getRtcEngine();
         engine.setStreams(localStreamRef.current, screenStreamRef.current);
         engine.setWsConnected(true);
+        if (wasReconnect) {
+          engine.recordLifecycleEvent('participant_reconnected', {
+            targetKey: meKeyRef.current || undefined,
+            roomSessionId: localRoomSessionIdRef.current || undefined,
+            detail: 'ws_reconnected',
+          });
+        }
         const currentMedia = latestMediaRef.current;
         ws.send(
           JSON.stringify({
@@ -964,6 +1120,15 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             },
           }),
         );
+        heartbeatTimerRef.current = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN && (typeof document === 'undefined' || !document.hidden)) {
+            try {
+              ws.send(JSON.stringify({ event: 'presence:ping', payload: {} }));
+            } catch {
+              // ignore
+            }
+          }
+        }, 15_000);
         void loadRoomState();
       };
 
@@ -988,27 +1153,41 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               }
               const states = (msg.payload['mediaStates'] || {}) as Record<
                 string,
-                { isOnline: boolean; audioEnabled: boolean; videoEnabled: boolean; screenSharing: boolean }
+                {
+                  isOnline: boolean;
+                  audioEnabled: boolean;
+                  videoEnabled: boolean;
+                  screenSharing: boolean;
+                  roomSessionId?: string;
+                  connGen?: number;
+                }
               >;
               latestMediaStatesRef.current = states;
-              let sawUnknownOnlinePeer = false;
-              setParticipants((prev) => {
-                const knownKeys = new Set(prev.map((p) => p.participantKey));
-                for (const [k, st] of Object.entries(states)) {
-                  if (st?.isOnline && !knownKeys.has(k)) {
-                    sawUnknownOnlinePeer = true;
-                  }
+              let needStateRefresh = false;
+              const existingMap = new Map(participantsRef.current.map((p) => [p.participantKey, p]));
+              for (const [k, st] of Object.entries(states)) {
+                const existing = existingMap.get(k);
+                if (
+                  st?.isOnline &&
+                  (!existing ||
+                    existing.status !== 'joined' ||
+                    (st.roomSessionId && existing.roomSessionId && st.roomSessionId !== existing.roomSessionId))
+                ) {
+                  needStateRefresh = true;
+                  break;
                 }
-                return prev.map((p) => {
+              }
+              setParticipants((prev) =>
+                prev.map((p) => {
                   const s = states[p.participantKey];
                   return s ? { ...p, ...s } : { ...p, isOnline: false };
-                });
-              });
-              if (sawUnknownOnlinePeer && stateRefreshTimerRef.current === null) {
+                }),
+              );
+              if (needStateRefresh && stateRefreshTimerRef.current === null) {
                 stateRefreshTimerRef.current = window.setTimeout(() => {
                   stateRefreshTimerRef.current = null;
                   void loadRoomState();
-                }, 150);
+                }, 120);
               }
               break;
             }
@@ -1191,10 +1370,25 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             case 'moderation:force_cam': {
               const disabled = Boolean(msg.payload['disabled']);
               if (disabled) {
-                localStreamRef.current?.getVideoTracks().forEach((tr) => {
-                  tr.enabled = false;
-                });
                 setCamEnabled(false);
+                if (!latestMediaRef.current.screenSharing) {
+                  void getRtcEngine().syncOutgoingTrack('video', null, localStreamRef.current);
+                }
+                if (localStreamRef.current) {
+                  for (const tr of localStreamRef.current.getVideoTracks()) {
+                    try {
+                      tr.stop();
+                    } catch {
+                      // ignore
+                    }
+                    try {
+                      localStreamRef.current.removeTrack(tr);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }
+                if (localVideoRef.current) localVideoRef.current.srcObject = null;
                 setRoomNotice(isFa ? 'میزبان دوربین شما را بست.' : 'Your camera was disabled by the host.');
               }
               void loadRoomState();
@@ -1222,8 +1416,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               const fromKey = String(msg.payload['fromKey'] || '');
               const sig = msg.payload['signal'] as RoomRtcSignal | undefined;
               const signalId = typeof msg.payload['signalId'] === 'string' ? msg.payload['signalId'] : undefined;
+              const fromSessionId =
+                typeof msg.payload['fromSessionId'] === 'string' ? msg.payload['fromSessionId'] : undefined;
               if (!fromKey || !sig) break;
-              const enriched: RoomRtcSignal = signalId && !sig.signalId ? { ...sig, signalId } : sig;
+              const enriched: RoomRtcSignal = {
+                ...sig,
+                ...(signalId && !sig.signalId ? { signalId } : {}),
+                ...(fromSessionId && !sig.fromSessionId ? { fromSessionId } : {}),
+              };
               if (!iceServersReadyRef.current || !meKeyRef.current) {
                 pendingRemoteSignalsRef.current.push({ fromKey, signal: enriched });
               } else {
@@ -1245,16 +1445,64 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             }
             case 'peer:joined': {
               const joinedKey = String(msg.payload['participantKey'] || '');
+              const joinedSessionId =
+                typeof msg.payload['roomSessionId'] === 'string' ? msg.payload['roomSessionId'] : undefined;
+              const joinedConnGen =
+                typeof msg.payload['connGen'] === 'number' ? msg.payload['connGen'] : undefined;
+              const joinedBreakout =
+                msg.payload['breakoutRoomId'] === undefined
+                  ? undefined
+                  : (msg.payload['breakoutRoomId'] as string | null);
               if (joinedKey) {
-                getRtcEngine().handlePeerJoined(joinedKey);
+                getRtcEngine().handlePeerJoined(joinedKey, joinedSessionId, joinedConnGen);
+                const knownPeer = participantsRef.current.some((p) => p.participantKey === joinedKey);
+                setParticipants((prev) =>
+                  prev.map((p) =>
+                    p.participantKey === joinedKey
+                      ? {
+                          ...p,
+                          status: 'joined',
+                          isOnline: true,
+                          connectionStatus: 'connected',
+                          ...(joinedSessionId ? { roomSessionId: joinedSessionId } : {}),
+                          ...(joinedConnGen !== undefined ? { connGen: joinedConnGen } : {}),
+                          ...(joinedBreakout !== undefined ? { breakoutRoomId: joinedBreakout } : {}),
+                        }
+                      : p,
+                  ),
+                );
+                if (!knownPeer && stateRefreshTimerRef.current === null) {
+                  stateRefreshTimerRef.current = window.setTimeout(() => {
+                    stateRefreshTimerRef.current = null;
+                    void loadRoomState();
+                  }, 60);
+                }
                 setPeerEpoch((n) => n + 1);
               }
               break;
             }
             case 'peer:left': {
               const leftKey = String(msg.payload['participantKey'] || '');
+              const leftSessionId =
+                typeof msg.payload['roomSessionId'] === 'string' ? msg.payload['roomSessionId'] : undefined;
+              const leftConnGen =
+                typeof msg.payload['connGen'] === 'number' ? msg.payload['connGen'] : undefined;
+              const leftReason = typeof msg.payload['reason'] === 'string' ? msg.payload['reason'] : undefined;
               if (leftKey) {
-                getRtcEngine().handlePeerLeft(leftKey);
+                getRtcEngine().handlePeerLeft(leftKey, leftSessionId, leftConnGen, leftReason);
+                setParticipants((prev) =>
+                  prev.map((p) => {
+                    if (p.participantKey !== leftKey) return p;
+                    if (leftSessionId && p.roomSessionId && p.roomSessionId !== leftSessionId) {
+                      return p;
+                    }
+                    if (leftReason === 'reconnecting') {
+                      return { ...p, isOnline: false, connectionStatus: 'reconnecting' };
+                    }
+                    return { ...p, status: 'left', isOnline: false, connectionStatus: 'offline' };
+                  }),
+                );
+                setPeerEpoch((n) => n + 1);
               }
               break;
             }
@@ -1264,12 +1512,50 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         }
       };
 
-      ws.onclose = () => {
-        getRtcEngine().setWsConnected(false);
-        if (closedByUser) {
+      ws.onclose = (ev) => {
+        if (heartbeatTimerRef.current) {
+          window.clearInterval(heartbeatTimerRef.current);
+          heartbeatTimerRef.current = null;
+        }
+        const engine = getRtcEngine();
+        engine.setWsConnected(false);
+
+        const nonRetryableCodes = new Set([4000, 4001, 4002, 4003, 4009]);
+        if (nonRetryableCodes.has(ev.code)) {
+          closedByUser = true;
+          engine.dropAllPeers();
+          setWsStatus('disconnected');
+          if (ev.code === 4009) {
+            localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+            screenStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+            if (!explicitLeaveRef.current) {
+              setKickedMessage(
+                isFa
+                  ? 'این جلسه در تب یا ورود جدیدتری باز شد.'
+                  : 'This session was opened in a newer tab or rejoin.',
+              );
+            }
+          } else if ((ev.code === 4002 || ev.code === 4003) && !explicitLeaveRef.current) {
+            setKickedMessage(
+              ev.reason === 'Participant left'
+                ? isFa
+                  ? 'از اتاق خارج شدید.'
+                  : 'You have left this room.'
+                : isFa
+                  ? 'نشست اتاق منقضی یا بسته شد.'
+                  : 'Your room session expired or ended.',
+            );
+          }
+          return;
+        }
+
+        if (closedByUser || explicitLeaveRef.current) {
           setWsStatus('disconnected');
           return;
         }
+
+        // Drop peers cleanly during transient disconnect so reconnection triggers fresh negotiation on open.
+        engine.dropAllPeers();
         if (reconnectAttemptRef.current < 12) {
           reconnectAttemptRef.current += 1;
           setWsStatus('reconnecting');
@@ -1286,6 +1572,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     return () => {
       closedByUser = true;
       getRtcEngine().setWsConnected(false);
+      if (heartbeatTimerRef.current) {
+        window.clearInterval(heartbeatTimerRef.current);
+        heartbeatTimerRef.current = null;
+      }
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       if (stateRefreshTimerRef.current) {
         window.clearTimeout(stateRefreshTimerRef.current);
@@ -1300,7 +1590,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     const myKey = me?.participantKey;
     const engine = getRtcEngine();
     engine.setStreams(localStreamRef.current, screenStreamRef.current);
-    const ready = Boolean(roomToken && !waitingInLobby && me && myKey && iceServersReady && wsStatus === 'connected');
+    const ready = Boolean(roomToken && !waitingInLobby && me && myKey && iceServersReady && wsStatus === 'connected' && roomStateReady);
     if (!ready) {
       if (!roomToken || waitingInLobby) engine.dropAllPeers();
       return;
@@ -1311,12 +1601,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         breakoutRoomId: p.breakoutRoomId ?? null,
         status: p.status,
         isOnline: p.isOnline,
+        roomSessionId: p.roomSessionId,
+        connGen: p.connGen,
       })),
       true,
     );
-  }, [roomToken, waitingInLobby, me, iceServersReady, wsStatus, participants, getRtcEngine, peerEpoch]);
+  }, [roomToken, waitingInLobby, me, iceServersReady, wsStatus, roomStateReady, participants, getRtcEngine, peerEpoch]);
 
-  // Recover local media capture if user joined before pre-join getUserMedia finished
+  // Recover missing local media independently. A live video track must never hide a missing microphone (or vice versa).
   useEffect(() => {
     if (!roomToken) {
       inRoomMediaInitAttemptedRef.current = false;
@@ -1324,81 +1616,191 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     }
     if (waitingInLobby || inRoomMediaInitAttemptedRef.current) return;
 
-    const existingAudio = localStreamRef.current?.getAudioTracks().some((t) => t.readyState === 'live') ?? false;
-    const existingVideo = localStreamRef.current?.getVideoTracks().some((t) => t.readyState === 'live') ?? false;
-    if (existingAudio || existingVideo) {
-      inRoomMediaInitAttemptedRef.current = true;
-      return;
-    }
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      inRoomMediaInitAttemptedRef.current = true;
-      return;
-    }
-
-    inRoomMediaInitAttemptedRef.current = true;
+    const attemptId = ++mediaInitGenerationRef.current;
     let cancelled = false;
-    const wantsVideo = !latestMediaRef.current.audioOnly;
+    let completed = false;
+    const flags = latestMediaRef.current;
+    const wantsVideo = flags.camEnabled && !flags.audioOnly;
+
+    const getLiveTrack = (kind: 'audio' | 'video') =>
+      localStreamRef.current?.getTracks().find((track) => track.kind === kind && track.readyState === 'live') ?? null;
+
+    const publishMicUnavailable = () => {
+      setMicEnabled(false);
+      latestMediaRef.current = { ...latestMediaRef.current, micEnabled: false };
+      const ws = wsRef.current;
+      if (ws?.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({
+            event: 'media:state',
+            payload: {
+              audioEnabled: false,
+              videoEnabled: latestMediaRef.current.camEnabled && !latestMediaRef.current.audioOnly,
+              screenSharing: latestMediaRef.current.screenSharing,
+            },
+          }));
+        } catch {
+          // The local UI still reflects the unavailable microphone; WebSocket state will reconcile later.
+        }
+      }
+    };
 
     const bootstrapInRoomMedia = async () => {
+      const existingAudio = getLiveTrack('audio');
+      const existingVideo = getLiveTrack('video');
+      const needsAudio = !existingAudio;
+      const needsVideo = wantsVideo && !existingVideo;
+
+      // Reuse valid tracks, but still reconcile them with the RTC engine. This repairs peers
+      // created just before media capture completed without reacquiring healthy hardware.
+      if (!needsAudio && !needsVideo) {
+        inRoomMediaInitAttemptedRef.current = true;
+        const currentStream = localStreamRef.current;
+        if (currentStream) {
+          const engine = getRtcEngine();
+          // Keep the real MediaStreamTrack flags aligned with the user's current controls.
+          if (existingAudio) {
+            existingAudio.enabled = flags.micEnabled;
+            watchLocalAudioTrack(existingAudio);
+          }
+          if (existingVideo) existingVideo.enabled = flags.camEnabled && !flags.audioOnly;
+          engine.setStreams(currentStream, screenStreamRef.current);
+          if (existingAudio) await engine.syncOutgoingTrack('audio', existingAudio, currentStream);
+          if (existingVideo && !flags.screenSharing) await engine.syncOutgoingTrack('video', existingVideo, currentStream);
+        }
+        completed = true;
+        return;
+      }
+
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        inRoomMediaInitAttemptedRef.current = false;
+        if (needsAudio) {
+          publishMicUnavailable();
+          const detail = classifyMediaError(new Error('Unsupported'), 'audio');
+          setDeviceWarning(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
+        }
+        completed = true;
+        return;
+      }
+
+      inRoomMediaInitAttemptedRef.current = true;
       let acquired: MediaStream | null = null;
-      let warningMsg = '';
+      const warnings: string[] = [];
+      const request = {
+        audio: needsAudio ? audioConstraintsForDevice(selectedMicId) : false,
+        video: needsVideo ? cameraConstraintsForDevice(selectedCamId) : false,
+      };
+
       try {
-        acquired = await navigator.mediaDevices.getUserMedia({
-          audio: audioConstraintsForDevice(selectedMicId),
-          video: wantsVideo ? cameraConstraintsForDevice(selectedCamId) : false,
-        });
-      } catch (err: unknown) {
-        if (wantsVideo) {
+        acquired = await navigator.mediaDevices.getUserMedia(request);
+      } catch (primaryError: unknown) {
+        if (needsAudio && needsVideo) {
+          // Preserve audio as the first fallback: a failed camera must not prevent voice participation.
           try {
             acquired = await navigator.mediaDevices.getUserMedia({
               audio: audioConstraintsForDevice(selectedMicId),
               video: false,
             });
-            const camErr = classifyMediaError(err, 'video');
-            warningMsg = isFaRef.current ? camErr.userMessageFa : camErr.userMessageEn;
-          } catch (audioErr: unknown) {
-            const detail = classifyMediaError(audioErr, 'both');
-            if (!cancelled) setDeviceWarning(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
-            return;
+            const cameraError = classifyMediaError(primaryError, 'video');
+            warnings.push(isFaRef.current ? cameraError.userMessageFa : cameraError.userMessageEn);
+          } catch (audioError: unknown) {
+            // If the microphone cannot be acquired, still attempt camera-only media so the user
+            // can participate visually while receiving a clear microphone-unavailable state.
+            try {
+              acquired = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: cameraConstraintsForDevice(selectedCamId),
+              });
+              const audioDetail = classifyMediaError(audioError, 'audio');
+              warnings.push(isFaRef.current ? audioDetail.userMessageFa : audioDetail.userMessageEn);
+            } catch {
+              const detail = classifyMediaError(audioError, 'audio');
+              if (!cancelled) {
+                publishMicUnavailable();
+                setDeviceWarning(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
+              }
+            }
           }
-        } else {
-          const detail = classifyMediaError(err, 'audio');
-          if (!cancelled) setDeviceWarning(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
-          return;
+        } else if (needsAudio) {
+          const detail = classifyMediaError(primaryError, 'audio');
+          if (!cancelled) {
+            publishMicUnavailable();
+            setDeviceWarning(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
+          }
+        } else if (needsVideo) {
+          const detail = classifyMediaError(primaryError, 'video');
+          warnings.push(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
         }
       }
 
-      if (cancelled || !acquired) {
-        acquired?.getTracks().forEach((tr) => tr.stop());
+      if (cancelled || mediaInitGenerationRef.current !== attemptId) {
+        acquired?.getTracks().forEach((track) => track.stop());
         return;
       }
 
-      const flags = latestMediaRef.current;
-      acquired.getAudioTracks().forEach((tr) => {
-        tr.enabled = flags.micEnabled;
+      if (!acquired) {
+        inRoomMediaInitAttemptedRef.current = false;
+        if (needsAudio) publishMicUnavailable();
+        completed = true;
+        return;
+      }
+
+      const currentFlags = latestMediaRef.current;
+      acquired.getAudioTracks().forEach((track) => {
+        track.enabled = currentFlags.micEnabled;
+        watchLocalAudioTrack(track);
       });
-      acquired.getVideoTracks().forEach((tr) => {
-        tr.enabled = flags.camEnabled && !flags.audioOnly;
+      acquired.getVideoTracks().forEach((track) => {
+        track.enabled = currentFlags.camEnabled && !currentFlags.audioOnly;
       });
 
-      localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-      localStreamRef.current = acquired;
-      if (localVideoRef.current) localVideoRef.current.srcObject = acquired;
-      if (warningMsg) setDeviceWarning(warningMsg);
+      // Merge newly acquired tracks with healthy tracks of the other kind. Never stop a
+      // working camera just because the microphone needed to be reacquired (or vice versa).
+      const acquiredKinds = new Set(acquired.getTracks().map((track) => track.kind));
+      const previousTracks = localStreamRef.current?.getTracks() ?? [];
+      const preservedTracks: MediaStreamTrack[] = [];
+      for (const oldTrack of previousTracks) {
+        if (oldTrack.readyState === 'live' && !acquiredKinds.has(oldTrack.kind)) {
+          preservedTracks.push(oldTrack);
+        } else {
+          try { oldTrack.stop(); } catch { /* already ended */ }
+        }
+      }
+
+      const mergedStream = new MediaStream([...preservedTracks, ...acquired.getTracks()]);
+      localStreamRef.current = mergedStream;
+      if (localVideoRef.current) {
+        const hasVisibleVideo = mergedStream.getVideoTracks().some((track) => track.readyState === 'live' && track.enabled);
+        localVideoRef.current.srcObject = hasVisibleVideo ? mergedStream : null;
+      }
+      if (warnings.length > 0) setDeviceWarning(warnings.join(' '));
+      else setDeviceWarning('');
 
       const engine = getRtcEngine();
-      engine.setStreams(acquired, screenStreamRef.current);
-      const aTrack = acquired.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
-      const vTrack = acquired.getVideoTracks().find((t) => t.readyState === 'live') ?? null;
-      if (aTrack) await engine.syncOutgoingTrack('audio', aTrack, acquired);
-      if (vTrack && !flags.screenSharing) await engine.syncOutgoingTrack('video', vTrack, acquired);
+      engine.setStreams(mergedStream, screenStreamRef.current);
+      const audioTrack = mergedStream.getAudioTracks().find((track) => track.readyState === 'live') ?? null;
+      const videoTrack = mergedStream.getVideoTracks().find((track) => track.readyState === 'live') ?? null;
+      if (audioTrack) await engine.syncOutgoingTrack('audio', audioTrack, mergedStream);
+      if (videoTrack && !currentFlags.screenSharing) await engine.syncOutgoingTrack('video', videoTrack, mergedStream);
+
+      if (!audioTrack) publishMicUnavailable();
+      completed = true;
     };
 
-    void bootstrapInRoomMedia();
+    void bootstrapInRoomMedia().catch((error: unknown) => {
+      if (cancelled || mediaInitGenerationRef.current !== attemptId) return;
+      inRoomMediaInitAttemptedRef.current = false;
+      const detail = classifyMediaError(error, 'audio');
+      setDeviceWarning(isFaRef.current ? detail.userMessageFa : detail.userMessageEn);
+    });
+
     return () => {
       cancelled = true;
+      if (mediaInitGenerationRef.current === attemptId && !completed) {
+        inRoomMediaInitAttemptedRef.current = false;
+      }
     };
-  }, [roomToken, waitingInLobby, selectedMicId, selectedCamId, getRtcEngine]);
+  }, [roomToken, waitingInLobby, selectedMicId, selectedCamId, getRtcEngine, watchLocalAudioTrack]);
 
   useEffect(() => {
     if (!roomToken) {
@@ -1446,25 +1848,25 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     };
   }, [roomToken, roomFetch, sessionId, getRtcEngine]);
 
-  // WebRTC quality monitoring, adaptive bitrate & connection diagnostics
+  // WebRTC quality monitoring, visibility-aware pausing, and layout-aware adaptive bitrate
   useEffect(() => {
     if (!roomToken) return;
     let cancelled = false;
-    const cap = videoBitrateCapForDevice();
+    const baseCap = videoBitrateCapForDevice();
 
     const sample = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const engine = getRtcEngine();
       const diag = await engine.collectDiagnostics();
       if (cancelled) return;
 
-      setNetQuality({
-        downKbps: diag.totalDownKbps,
-        rttMs: diag.avgRttMs,
-        lossPct: diag.maxLossPct,
-      });
       setSpeakingKey(diag.speakingKey);
 
-      let target = targetVideoKbpsRef.current;
+      const { stageTab: curStage, tileCount } = stageContextRef.current;
+      const isSecondaryVideo = curStage === 'file' || curStage === 'whiteboard';
+      const layoutCap = isSecondaryVideo ? Math.min(baseCap, 500) : tileCount >= 6 ? Math.min(baseCap, 650) : baseCap;
+
+      let target = Math.min(targetVideoKbpsRef.current, layoutCap);
       const loss = diag.maxLossPct ?? 0;
       const rtt = diag.avgRttMs ?? 0;
       if (loss > 5 || rtt > 400) {
@@ -1472,8 +1874,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         healthyStatsRef.current = 0;
       } else if (loss < 1 && rtt > 0 && rtt < 180) {
         healthyStatsRef.current += 1;
-        if (healthyStatsRef.current >= 3) {
-          target = Math.min(cap, Math.round(target * 1.15 + 50));
+        if (healthyStatsRef.current >= 2) {
+          target = Math.min(layoutCap, Math.round(target * 1.2 + 60));
           healthyStatsRef.current = 0;
         }
       } else {
@@ -1518,6 +1920,29 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     [getRtcEngine],
   );
 
+  // Truly stop physical camera hardware and detach video sender tracks
+  const releasePhysicalCamera = useCallback(async () => {
+    if (!latestMediaRef.current.screenSharing) {
+      await syncTrackToPeers(null, localStreamRef.current, 'video');
+    }
+    if (localStreamRef.current) {
+      for (const tr of localStreamRef.current.getVideoTracks()) {
+        try {
+          tr.stop();
+        } catch {
+          // ignore
+        }
+        try {
+          localStreamRef.current.removeTrack(tr);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (previewVideoRef.current) previewVideoRef.current.srcObject = null;
+  }, [syncTrackToPeers]);
+
   const switchAudioDeviceInRoom = useCallback(
     async (deviceId: string) => {
       setSelectedMicId(deviceId);
@@ -1535,6 +1960,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           old.stop();
         }
         localStreamRef.current.addTrack(newTrack);
+        watchLocalAudioTrack(newTrack);
         setDeviceWarning('');
         await syncTrackToPeers(newTrack, localStreamRef.current, 'audio');
       } catch (err) {
@@ -1542,20 +1968,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
       }
     },
-    [roomToken, syncTrackToPeers, showNotice, isFa],
+    [roomToken, syncTrackToPeers, showNotice, isFa, watchLocalAudioTrack],
   );
 
   const switchVideoDeviceInRoom = useCallback(
     async (deviceId: string) => {
       setSelectedCamId(deviceId);
-      if (!roomToken || latestMediaRef.current.audioOnly || !navigator.mediaDevices?.getUserMedia) return;
+      if (!roomToken || latestMediaRef.current.audioOnly || !latestMediaRef.current.camEnabled || !navigator.mediaDevices?.getUserMedia) {
+        return;
+      }
       try {
         const videoStream = await navigator.mediaDevices.getUserMedia({
           video: cameraConstraintsForDevice(deviceId),
         });
         const newTrack = videoStream.getVideoTracks()[0];
         if (!newTrack) return;
-        newTrack.enabled = latestMediaRef.current.camEnabled;
+        newTrack.enabled = true;
         if (!localStreamRef.current) localStreamRef.current = new MediaStream();
         for (const old of localStreamRef.current.getVideoTracks()) {
           localStreamRef.current.removeTrack(old);
@@ -1579,6 +2007,18 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     e.preventDefault();
     setJoinError('');
     setJoining(true);
+    leavingRef.current = false;
+    explicitLeaveRef.current = false;
+    reconnectAttemptRef.current = 0;
+    inRoomMediaInitAttemptedRef.current = false;
+    pendingRemoteSignalsRef.current = [];
+    latestMediaStatesRef.current = {};
+    setRoomStateReady(false);
+    setParticipants([]);
+    const engine = getRtcEngine();
+    engine.recordLifecycleEvent('participant_join_requested', {
+      detail: 'client_join_request',
+    });
     try {
       const inviteToken = new URLSearchParams(window.location.search).get('invite') || '';
       const body = JSON.stringify({
@@ -1603,10 +2043,24 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
 
       if (audioOnly) {
         setCamEnabled(false);
-        localStreamRef.current?.getVideoTracks().forEach((tr) => {
-          tr.enabled = false;
-        });
+        await releasePhysicalCamera();
       }
+
+      const nextRoomSessionId =
+        typeof data.roomSessionId === 'string'
+          ? data.roomSessionId
+          : typeof data.participant?.roomSessionId === 'string'
+            ? data.participant.roomSessionId
+            : '';
+      localRoomSessionIdRef.current = nextRoomSessionId;
+      if (nextRoomSessionId) {
+        engine.setLocalRoomSessionId(nextRoomSessionId);
+      }
+      engine.recordLifecycleEvent('participant_join_confirmed', {
+        targetKey: data.participant?.participantKey,
+        roomSessionId: nextRoomSessionId || undefined,
+        detail: data.participant?.status || 'joined',
+      });
 
       setRoomToken(data.roomToken);
       setSession(data.session);
@@ -1626,16 +2080,28 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
       showNotice(isFa ? 'میزبان میکروفون را بسته است.' : 'Microphone locked by host.');
       return;
     }
-    const next = !micEnabled;
-    const liveAudioTracks = localStreamRef.current?.getAudioTracks().filter((tr) => tr.readyState === 'live') ?? [];
+
+    // The MediaStreamTrack is the source of truth. React state can be stale if the
+    // device was unplugged, the browser suspended capture, or the track ended.
+    const liveAudioTracks = localStreamRef.current?.getAudioTracks().filter(
+      (track) => track.readyState === 'live',
+    ) ?? [];
+    const hasActuallyEnabledTrack = liveAudioTracks.some((track) => track.enabled);
+    const next = !hasActuallyEnabledTrack;
+
     if (next && liveAudioTracks.length === 0) {
       if (!navigator.mediaDevices?.getUserMedia) {
         const detail = classifyMediaError(new Error('Unsupported'), 'audio');
+        setMicEnabled(false);
+        latestMediaRef.current = { ...latestMediaRef.current, micEnabled: false };
+        emitWs('media:state', { audioEnabled: false, videoEnabled: camEnabled && !audioOnly, screenSharing });
         showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
         return;
       }
+
+      let audioStream: MediaStream | null = null;
       try {
-        const audioStream = await navigator.mediaDevices.getUserMedia({
+        audioStream = await navigator.mediaDevices.getUserMedia({
           audio: audioConstraintsForDevice(selectedMicId),
         }).catch(async (err) => {
           if (err instanceof Error && err.name === 'OverconstrainedError' && selectedMicId) {
@@ -1644,29 +2110,56 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           }
           throw err;
         });
-        const track = audioStream.getAudioTracks()[0];
-        if (track) {
-          if (!localStreamRef.current) localStreamRef.current = new MediaStream();
-          for (const dead of localStreamRef.current.getAudioTracks()) {
-            localStreamRef.current.removeTrack(dead);
-            dead.stop();
-          }
-          localStreamRef.current.addTrack(track);
-          setDeviceWarning('');
-          await syncTrackToPeers(track, localStreamRef.current, 'audio');
+
+        const track = audioStream.getAudioTracks().find((item) => item.readyState === 'live');
+        if (!track) {
+          audioStream.getTracks().forEach((item) => item.stop());
+          throw new Error('No live microphone track was returned by the browser.');
         }
+
+        if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+        for (const oldTrack of localStreamRef.current.getAudioTracks()) {
+          localStreamRef.current.removeTrack(oldTrack);
+          try { oldTrack.stop(); } catch { /* already ended */ }
+        }
+        track.enabled = true;
+        localStreamRef.current.addTrack(track);
+        watchLocalAudioTrack(track);
+        setDeviceWarning('');
       } catch (err) {
+        audioStream?.getTracks().forEach((item) => {
+          if (!localStreamRef.current?.getTracks().includes(item)) item.stop();
+        });
         const detail = classifyMediaError(err, 'audio');
+        setMicEnabled(false);
+        latestMediaRef.current = { ...latestMediaRef.current, micEnabled: false };
+        emitWs('media:state', { audioEnabled: false, videoEnabled: camEnabled && !audioOnly, screenSharing });
         setDeviceWarning(isFa ? detail.userMessageFa : detail.userMessageEn);
         showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
         return;
       }
     }
-    localStreamRef.current?.getAudioTracks().forEach((tr) => {
-      tr.enabled = next;
+
+    const currentAudioTracks = localStreamRef.current?.getAudioTracks().filter(
+      (track) => track.readyState === 'live',
+    ) ?? [];
+    currentAudioTracks.forEach((track) => {
+      track.enabled = next;
     });
-    setMicEnabled(next);
-    emitWs('media:state', { audioEnabled: next, videoEnabled: camEnabled && !audioOnly, screenSharing });
+
+    if (next && currentAudioTracks[0] && localStreamRef.current) {
+      // Reconcile an existing sender too; this repairs cases where a live track
+      // exists locally but the peer sender still references an ended/old track.
+      await syncTrackToPeers(currentAudioTracks[0], localStreamRef.current, 'audio');
+    }
+
+    setMicEnabled(next && currentAudioTracks.length > 0);
+    latestMediaRef.current = { ...latestMediaRef.current, micEnabled: next && currentAudioTracks.length > 0 };
+    emitWs('media:state', {
+      audioEnabled: next && currentAudioTracks.length > 0,
+      videoEnabled: camEnabled && !audioOnly,
+      screenSharing,
+    });
   };
 
   const toggleCam = async () => {
@@ -1678,8 +2171,17 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     if (audioOnly) {
       setAudioOnly(false);
     }
+
+    if (!next) {
+      // Camera OFF: detach sender track FIRST, then physically stop camera hardware
+      setCamEnabled(false);
+      await releasePhysicalCamera();
+      emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: false, screenSharing });
+      return;
+    }
+
     const liveVideoTracks = localStreamRef.current?.getVideoTracks().filter((tr) => tr.readyState === 'live') ?? [];
-    if (next && liveVideoTracks.length === 0) {
+    if (liveVideoTracks.length === 0) {
       if (!navigator.mediaDevices?.getUserMedia) {
         const detail = classifyMediaError(new Error('Unsupported'), 'video');
         showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
@@ -1697,6 +2199,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         });
         const vTrack = camStream.getVideoTracks()[0];
         if (vTrack) {
+          vTrack.enabled = true;
           if (!localStreamRef.current) localStreamRef.current = new MediaStream();
           for (const dead of localStreamRef.current.getVideoTracks()) {
             localStreamRef.current.removeTrack(dead);
@@ -1715,22 +2218,28 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         showNotice(isFa ? detail.userMessageFa : detail.userMessageEn);
         return;
       }
+    } else {
+      liveVideoTracks.forEach((tr) => {
+        tr.enabled = true;
+      });
+      if (localVideoRef.current && localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+      }
+      if (!screenSharing) {
+        await syncTrackToPeers(liveVideoTracks[0], localStreamRef.current, 'video');
+      }
     }
-    localStreamRef.current?.getVideoTracks().forEach((tr) => {
-      tr.enabled = next;
-    });
-    setCamEnabled(next);
-    emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: next, screenSharing });
+
+    setCamEnabled(true);
+    emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: true, screenSharing });
   };
 
-  const toggleAudioOnly = () => {
+  const toggleAudioOnly = async () => {
     const next = !audioOnly;
     setAudioOnly(next);
     if (next) {
-      localStreamRef.current?.getVideoTracks().forEach((tr) => {
-        tr.enabled = false;
-      });
       setCamEnabled(false);
+      await releasePhysicalCamera();
     }
     emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: !next && camEnabled, screenSharing });
   };
@@ -1739,10 +2248,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     if (screenSharing) {
       screenStreamRef.current?.getTracks().forEach((tr) => tr.stop());
       screenStreamRef.current = null;
+      if (screenVideoRef.current) screenVideoRef.current.srcObject = null;
       setScreenSharing(false);
-      const restoredCam = localStreamRef.current?.getVideoTracks().find((tr) => tr.readyState === 'live') ?? null;
+      const shouldRestoreCam = latestMediaRef.current.camEnabled && !latestMediaRef.current.audioOnly;
+      const restoredCam = shouldRestoreCam
+        ? (localStreamRef.current?.getVideoTracks().find((tr) => tr.readyState === 'live') ?? null)
+        : null;
       await syncTrackToPeers(restoredCam, localStreamRef.current, 'video');
-      emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: camEnabled && !audioOnly, screenSharing: false });
+      emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: Boolean(restoredCam), screenSharing: false });
       return;
     }
     if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -1763,9 +2276,13 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         screenTrack.onended = () => {
           setScreenSharing(false);
           screenStreamRef.current = null;
-          const restored = localStreamRef.current?.getVideoTracks().find((tr) => tr.readyState === 'live') ?? null;
+          if (screenVideoRef.current) screenVideoRef.current.srcObject = null;
+          const shouldRestore = latestMediaRef.current.camEnabled && !latestMediaRef.current.audioOnly;
+          const restored = shouldRestore
+            ? (localStreamRef.current?.getVideoTracks().find((tr) => tr.readyState === 'live') ?? null)
+            : null;
           void syncTrackToPeers(restored, localStreamRef.current, 'video');
-          emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: camEnabled && !audioOnly, screenSharing: false });
+          emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: Boolean(restored), screenSharing: false });
         };
       }
       emitWs('media:state', { audioEnabled: micEnabled, videoEnabled: camEnabled && !audioOnly, screenSharing: true });
@@ -1774,13 +2291,122 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     }
   };
 
-  const handleLeaveRoom = () => {
-    localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-    screenStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-    recordingFallbackStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-    aiStandaloneStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-    rtcEngineRef.current?.dropAllPeers();
-    wsRef.current?.close();
+  const handleLeaveRoom = async () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    explicitLeaveRef.current = true;
+
+    const token = roomToken;
+    const sid = sessionId;
+    const activeSessionId = localRoomSessionIdRef.current;
+    rtcEngineRef.current?.recordLifecycleEvent('participant_leave_started', {
+      targetKey: meKeyRef.current || undefined,
+      roomSessionId: activeSessionId || undefined,
+      detail: 'explicit_leave',
+    });
+
+    // 1. Signal explicit leave immediately over WS + HTTP (bounded wait so exit is snappy)
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(
+          JSON.stringify({
+            event: 'room:leave',
+            payload: activeSessionId ? { roomSessionId: activeSessionId } : {},
+          }),
+        );
+      } catch {
+        // ignore
+      }
+    }
+
+    const leaveReq = token
+      ? Promise.race([
+          fetch(`/api/rooms/${sid}/leave`, {
+            method: 'POST',
+            keepalive: true,
+            headers: {
+              'x-room-token': token,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ roomToken: token, roomSessionId: activeSessionId || undefined }),
+          }).catch(() => null),
+          new Promise((resolve) => window.setTimeout(resolve, 250)),
+        ])
+      : Promise.resolve();
+
+    // 2. Exception-safe ordered local cleanup (Recorders -> Media tracks -> Elements -> Peers -> Timers -> WS)
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      if (aiRecorderRef.current && aiRecorderRef.current.state !== 'inactive') {
+        aiRecorderRef.current.stop();
+      }
+    } catch {
+      // ignore
+    }
+
+    for (const stream of [
+      localStreamRef.current,
+      screenStreamRef.current,
+      recordingFallbackStreamRef.current,
+      aiStandaloneStreamRef.current,
+    ]) {
+      stream?.getTracks().forEach((tr) => {
+        try {
+          tr.stop();
+        } catch {
+          // ignore
+        }
+      });
+    }
+    localStreamRef.current = null;
+    screenStreamRef.current = null;
+    recordingFallbackStreamRef.current = null;
+    aiStandaloneStreamRef.current = null;
+
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (previewVideoRef.current) previewVideoRef.current.srcObject = null;
+    if (screenVideoRef.current) screenVideoRef.current.srcObject = null;
+
+    try {
+      rtcEngineRef.current?.dropAllPeers();
+      rtcEngineRef.current?.recordLifecycleEvent('participant_cleanup_completed', {
+        targetKey: meKeyRef.current || undefined,
+        roomSessionId: activeSessionId || undefined,
+        detail: 'explicit_leave_cleanup',
+      });
+    } catch {
+      // ignore
+    }
+    localRoomSessionIdRef.current = '';
+    remoteAudioElementsRef.current.clear();
+    blockedRemoteAudioRef.current.clear();
+
+    if (heartbeatTimerRef.current) {
+      window.clearInterval(heartbeatTimerRef.current);
+      heartbeatTimerRef.current = null;
+    }
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    if (stateRefreshTimerRef.current) {
+      window.clearTimeout(stateRefreshTimerRef.current);
+      stateRefreshTimerRef.current = null;
+    }
+
+    await leaveReq;
+    try {
+      wsRef.current?.close();
+    } catch {
+      // ignore
+    }
+    wsRef.current = null;
     navigate(firebaseUser ? '/dashboard' : '/');
   };
 
@@ -2430,10 +3056,53 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         onTogglePreviewCam={() => {
           if (audioOnly) setAudioOnly(false);
           const next = audioOnly ? true : !camEnabled;
-          localStreamRef.current?.getVideoTracks().forEach((tr) => {
-            tr.enabled = next;
-          });
-          setCamEnabled(next);
+          if (!next) {
+            if (localStreamRef.current) {
+              for (const tr of localStreamRef.current.getVideoTracks()) {
+                try {
+                  tr.stop();
+                } catch {
+                  // ignore
+                }
+                try {
+                  localStreamRef.current.removeTrack(tr);
+                } catch {
+                  // ignore
+                }
+              }
+            }
+            if (previewVideoRef.current) {
+              previewVideoRef.current.srcObject = null;
+            }
+            setCamEnabled(false);
+            return;
+          }
+
+          setCamEnabled(true);
+          const hasLive = localStreamRef.current?.getVideoTracks().some((t) => t.readyState === 'live');
+          if (hasLive) {
+            localStreamRef.current?.getVideoTracks().forEach((tr) => {
+              tr.enabled = true;
+            });
+            if (previewVideoRef.current && localStreamRef.current) {
+              previewVideoRef.current.srcObject = localStreamRef.current;
+            }
+            return;
+          }
+          if (navigator.mediaDevices?.getUserMedia) {
+            void navigator.mediaDevices
+              .getUserMedia({ video: cameraConstraintsForDevice(selectedCamId) })
+              .then((camStream) => {
+                const vTrack = camStream.getVideoTracks()[0];
+                if (!vTrack) return;
+                if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+                localStreamRef.current.addTrack(vTrack);
+                if (previewVideoRef.current) {
+                  previewVideoRef.current.srcObject = localStreamRef.current;
+                }
+              })
+              .catch(() => {});
+          }
         }}
         previewVideoRef={previewVideoRef}
         localStreamRef={localStreamRef}
@@ -2456,7 +3125,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   }
 
   if (waitingInLobby) {
-    return <RoomWaitingLobby locale={locale} session={session} onLeave={handleLeaveRoom} />;
+    return <RoomWaitingLobby locale={locale} session={session} onLeave={() => void handleLeaveRoom()} />;
   }
 
   const canDrawWhiteboard = Boolean(isHostOrMod || me?.canDrawWhiteboard);
@@ -2464,6 +3133,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const stageCapParticipants = myBreakout
     ? joinedParticipants.filter((p) => p.breakoutRoomId === myBreakout.id)
     : joinedParticipants.filter((p) => !p.breakoutRoomId);
+  stageContextRef.current = { stageTab, tileCount: stageCapParticipants.length };
 
   const gridCounts = computeAdaptiveGrid(
     cameraBoxSize.width,
@@ -2475,306 +3145,236 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const speakerStripRows = speakerStripCount > 8 ? Math.ceil(speakerStripCount / 8) : 1;
   const speakerStripCols = Math.ceil(speakerStripCount / speakerStripRows);
 
+  const showParticipantStripOnStage =
+    stageTab !== 'video' &&
+    !personalLayout.hiddenZones.strip &&
+    stageCapParticipants.length > 0;
+  const stripBesideStage = showParticipantStripOnStage && personalLayout.stripPlacement === 'side';
+  const sidePanelVisible = Boolean(sidePanel) && !(workspaceWidthPx >= 640 && personalLayout.hiddenZones.panel);
+  const clampedWorkspace = clampWorkspaceWidths(
+    workspaceWidthPx,
+    personalLayout.sidePanelWidthPx,
+    personalLayout.stripSizePx,
+    sidePanelVisible,
+    stripBesideStage,
+  );
+
+  const zoneOrderMap: Record<'stage' | 'strip' | 'panel', number> = {
+    stage: personalLayout.zoneOrder.indexOf('stage') + 1,
+    strip: personalLayout.zoneOrder.indexOf('strip') + 1,
+    panel: personalLayout.zoneOrder.indexOf('panel') + 1,
+  };
+
+  const handleStartResizeSidePanel = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const initialW = clampedWorkspace.panelWidth;
+    const isRtl = document.documentElement.dir === 'rtl';
+    const sideOrder = zoneOrderMap.panel;
+    const stageOrder = zoneOrderMap.stage;
+    const onLeftVisually = isRtl ? sideOrder > stageOrder : sideOrder < stageOrder;
+    const sign = onLeftVisually ? 1 : -1;
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(280, Math.min(520, initialW + (ev.clientX - startX) * sign));
+      updatePersonalLayout((prev) => ({ ...prev, sidePanelWidthPx: Math.round(next) }));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const handleStartResizeStrip = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const initialSize = personalLayout.stripPlacement === 'side' ? clampedWorkspace.stripSideWidth : personalLayout.stripSizePx;
+    const isRtl = document.documentElement.dir === 'rtl';
+    const stripOrder = zoneOrderMap.strip;
+    const stageOrder = zoneOrderMap.stage;
+    const onLeftVisually = isRtl ? stripOrder > stageOrder : stripOrder < stageOrder;
+    const signX = onLeftVisually ? 1 : -1;
+
+    const onMove = (ev: PointerEvent) => {
+      const next =
+        personalLayout.stripPlacement === 'side'
+          ? Math.max(128, Math.min(320, initialSize + (ev.clientX - startX) * signX))
+          : Math.max(128, Math.min(240, initialSize - (ev.clientY - startY)));
+      updatePersonalLayout((prev) => ({ ...prev, stripSizePx: Math.round(next) }));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const renderTile = (p: RoomParticipant, compact = false) => {
     const isMe = p.id === me?.id;
     const remoteStream = remoteStreams[p.participantKey];
-    const hasLiveLocalVideo = Boolean(
-      localStreamRef.current?.getVideoTracks().some((tr) => tr.readyState === 'live'),
-    );
-    const hasLiveRemoteVideo = Boolean(
-      remoteStream?.getVideoTracks().some((tr) => tr.readyState === 'live'),
-    );
-    const showLocalCam = isMe && camEnabled && !audioOnly && hasLiveLocalVideo;
-    const showRemoteCam = !isMe && !audioOnly && hasLiveRemoteVideo && (Boolean(p.videoEnabled) || Boolean(p.screenSharing));
 
     return (
-      <div
+      <ParticipantTile
         key={p.id}
-        className={`relative min-h-0 min-w-0 w-full h-full rounded-[var(--vr-radius-lg)] overflow-hidden bg-[#160F1B] border flex items-center justify-center transition-colors ${
-          speakingKey === p.participantKey
-            ? 'border-emerald-400 ring-2 ring-emerald-400/70'
-            : p.role === 'host'
-              ? 'border-[var(--vr-peach)]/45'
-              : 'border-white/10'
-        }`}
-      >
-        {showLocalCam ? (
-          <video
-            ref={(el) => {
-              localVideoRef.current = el;
-              if (el && localStreamRef.current && el.srcObject !== localStreamRef.current) {
-                el.srcObject = localStreamRef.current;
-              }
-            }}
-            autoPlay
-            playsInline
-            muted
-            className="w-full h-full object-contain scale-x-[-1]"
-          />
-        ) : showRemoteCam ? (
-          <RemoteVideo
-            participantKey={p.participantKey}
-            stream={remoteStream}
-            onVideoTelemetry={handleVideoTelemetryUpdate}
-          />
-        ) : (
-          <div className="flex flex-col items-center gap-1.5 text-[#F5EFE7]">
-            <div
-              className={`${
-                compact ? 'w-10 h-10 text-sm' : 'w-14 h-14 text-lg'
-              } rounded-full bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] border border-[var(--vr-peach)]/30 flex items-center justify-center font-bold`}
-            >
-              {p.displayName.slice(0, 1)}
-            </div>
-            {!compact && (
-              <span className="text-[11px] text-[#DFC8BC]">
-                {p.audioEnabled ? (isFa ? 'فقط صدا' : 'Audio') : isFa ? 'دوربین بسته' : 'Camera off'}
-              </span>
-            )}
-          </div>
-        )}
-
-        {session?.watermarkEnabled && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-15 select-none">
-            <span className="text-[var(--vr-peach)] text-lg font-bold -rotate-12">{me?.displayName}</span>
-          </div>
-        )}
-
-        <div
-          className={`absolute ${
-            compact ? 'bottom-1.5 start-1.5 end-1.5 text-[11px]' : 'bottom-2.5 start-2.5 end-2.5 text-xs'
-          } flex items-center justify-between gap-1 text-white pointer-events-none`}
-        >
-          <div className="px-2 py-0.5 rounded-[var(--vr-radius-sm)] bg-[#150D18]/85 border border-white/10 flex items-center gap-1 min-w-0">
-            {p.role === 'host' && !compact && (
-              <span className="text-[var(--vr-peach)] font-semibold shrink-0">{isFa ? 'مدرس · ' : 'Host · '}</span>
-            )}
-            <span className="truncate max-w-[120px]">{p.displayName}</span>
-            {p.handRaised && <Hand className="w-3 h-3 text-amber-400 shrink-0" />}
-          </div>
-          <div
-            className={`${
-              compact ? 'h-6 w-6' : 'h-7 w-7'
-            } rounded-[var(--vr-radius-sm)] bg-[#150D18]/85 border border-white/10 flex items-center justify-center shrink-0`}
-          >
-            {(isMe ? micEnabled : p.audioEnabled) ? (
-              <Mic className="w-3.5 h-3.5 text-emerald-400" />
-            ) : (
-              <MicOff className="w-3.5 h-3.5 text-rose-400" />
-            )}
-          </div>
-        </div>
-      </div>
+        participant={p}
+        isMe={isMe}
+        isSpeaking={speakingKey === p.participantKey}
+        compact={compact}
+        locale={locale}
+        micEnabled={micEnabled}
+        camEnabled={camEnabled}
+        audioOnly={audioOnly}
+        localStream={localStreamRef.current}
+        remoteStream={remoteStream}
+        watermarkName={session?.watermarkEnabled ? (me?.displayName ?? undefined) : undefined}
+        diagnosticsActive={showDiagnostics && canViewDiagnostics}
+        localVideoRef={localVideoRef}
+        onVideoTelemetry={handleVideoTelemetryUpdate}
+      />
     );
   };
 
   return (
-    <div className="relative h-[100dvh] max-h-[100dvh] flex flex-col bg-[var(--vr-bg)] text-[var(--vr-ink)] overflow-hidden">
-      {/* Room Header */}
-      <header className="relative z-30 h-14 shrink-0 px-2.5 sm:px-5 border-b border-[var(--vr-border)] bg-[var(--vr-surface)] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <VornLogoIcon size="xs" />
-          {orgMeta?.logoUrl && (
-            <img
-              src={orgMeta.logoUrl}
-              alt={orgMeta.name}
-              className="h-7 w-7 rounded-[var(--vr-radius-sm)] object-cover border border-[var(--vr-border)] shrink-0 hidden sm:block"
-            />
-          )}
-          <div className="min-w-0">
-            <div className="font-bold text-xs sm:text-sm truncate flex items-center gap-2">
-              <span dir="ltr" className="hidden md:inline font-vorn-wordmark text-xl leading-none shrink-0">
-                {t.brand}
-              </span>
-              <span className="hidden md:inline text-[var(--vr-muted)]">·</span>
-              <span className="truncate">{session?.title}</span>
-            </div>
-            <div className="text-[11px] text-[var(--vr-muted)] flex items-center gap-1.5 truncate">
-              <span className="truncate max-w-[110px] sm:max-w-none">{orgMeta?.name}</span>
-              <span>·</span>
-              <span className="font-mono-tabular shrink-0">{formatDuration(elapsedSeconds, locale)}</span>
-              <span>·</span>
-              <span className="font-mono-tabular shrink-0">
-                {formatNumber(joinedParticipants.length, locale)}/{formatNumber(session?.maxParticipants ?? 500, locale)}
-              </span>
-            </div>
-          </div>
+    <div className="vorn-meeting-shell relative h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden">
+      {/* Minimal Calm Room Top Bar */}
+      <RoomTopBar
+        locale={locale}
+        theme={theme}
+        onToggleLocale={() => setLocale(locale === 'fa' ? 'en' : 'fa')}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        session={session}
+        sessionId={sessionId}
+        orgMeta={orgMeta}
+        roomInfo={roomInfo}
+        isHost={me?.role === 'host'}
+        joinedCount={joinedParticipants.length}
+        activeRecording={activeRecording}
+        copiedInvite={copiedInvite}
+        onCopyInvite={() => {
+          navigator.clipboard.writeText(`${window.location.origin}/room/${sessionId}`);
+          setCopiedInvite(true);
+          setTimeout(() => setCopiedInvite(false), 1800);
+        }}
+        e2eeKey={e2eeKey}
+        onOpenSecurity={() => setSecurityModalOpen(true)}
+        canViewDiagnostics={canViewDiagnostics}
+        wsStatus={wsStatus}
+        showDiagnostics={showDiagnostics}
+        onToggleDiagnostics={() => {
+          const next = !showDiagnostics;
+          if (next) void getRtcEngine().collectDiagnostics();
+          setShowDiagnostics(next);
+        }}
+        onOpenDeviceSettings={() => setShowDeviceSettings(true)}
+        customizeLayoutOpen={customizeLayoutMode}
+        onToggleCustomizeLayout={() => setCustomizeLayoutMode((v) => !v)}
+        onOpenLayoutModal={() => setLayoutEditorOpen(true)}
+        onSwitchHybridMode={(mode) => void handleModerate('switch_mode', undefined, { mode })}
+        onRequestEndSession={() => setConfirmEndModal(true)}
+        stageTab={stageTab}
+        onSelectStageTab={setStageTab}
+        activeFilePreview={activeFilePreview}
+        activePresentationAsset={activePresentationAsset}
+      />
 
-          {me?.role === 'host' && (roomInfo?.template === 'hybrid' || session?.template === 'hybrid') && (
-            <Select
-              aria-label="Switch hybrid mode"
-              selectSize="sm"
-              value={session?.template || 'hybrid'}
-              onChange={(e) => void handleModerate('switch_mode', undefined, { mode: e.target.value })}
-              className="hidden lg:block w-auto h-8"
+      {/* Quiet Customize-Layout Bar (shown only when Customize Mode is toggled on) */}
+      {customizeLayoutMode && (
+        <div className="relative z-20 px-4 py-1.5 bg-[var(--meeting-surface-elevated)] border-b border-[var(--meeting-border-strong)] text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[var(--meeting-text)]">
+            <Sliders className="w-3.5 h-3.5 text-[var(--vornroom-primary)]" />
+            <span className="font-medium">
+              {isFa
+                ? 'حالت تنظیم چیدمان شخصی فعال است (تغییرات فقط برای شما ذخیره می‌شود)'
+                : 'Personal Layout Mode (local to your view only)'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="secondary"
+              size="xs"
+              onClick={() =>
+                updatePersonalLayout((prev) => ({
+                  ...prev,
+                  stripPlacement: prev.stripPlacement === 'side' ? 'bottom' : 'side',
+                }))
+              }
             >
-              <option value="hybrid">{isFa ? 'ترکیبی' : 'Hybrid Mode'}</option>
-              <option value="class">{isFa ? 'کلاس' : 'Switch to Class'}</option>
-              <option value="webinar">{isFa ? 'وبینار' : 'Switch to Webinar'}</option>
-              <option value="meeting">{isFa ? 'جلسه' : 'Switch to Meeting'}</option>
-            </Select>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {activeRecording && (
-            <StatusBadge tone="danger" icon={<Radio className="w-3 h-3" />}>
-              {isFa ? 'ضبط' : 'REC'}
-            </StatusBadge>
-          )}
-
-          {session?.aiConsentEnabled && (
-            <StatusBadge tone="primary" icon={<Sparkles className="w-3 h-3" />} className="hidden md:inline-flex">
-              {isFa ? 'هوش مصنوعی' : 'AI Active'}
-            </StatusBadge>
-          )}
-
-          <Button
-            variant="secondary"
-            size="xs"
-            className="hidden sm:inline-flex"
-            leftIcon={copiedInvite ? <Check className="w-3.5 h-3.5 text-[var(--vr-success)]" /> : <Clipboard className="w-3.5 h-3.5" />}
-            onClick={() => {
-              navigator.clipboard.writeText(`${window.location.origin}/room/${sessionId}`);
-              setCopiedInvite(true);
-              setTimeout(() => setCopiedInvite(false), 1800);
-            }}
-          >
-            {isFa ? 'کپی لینک' : 'Invite Link'}
-          </Button>
-
-          <Button
-            variant={e2eeKey ? 'tertiary' : 'secondary'}
-            size="xs"
-            title={isFa ? 'امنیت و رمزنگاری جلسه' : 'Session Encryption & Security'}
-            leftIcon={
-              e2eeKey ? (
-                <Lock className="w-3.5 h-3.5 text-[var(--vr-success)]" />
-              ) : (
-                <ShieldCheck className="w-3.5 h-3.5 text-[var(--vr-accent)]" />
-              )
-            }
-            onClick={() => setSecurityModalOpen(true)}
-          >
-            <span className="hidden lg:inline">
-              {e2eeKey ? (isFa ? 'E2EE فعال' : 'E2EE Lock') : isFa ? 'رمزنگاری' : 'Encrypted'}
-            </span>
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="xs"
-            title={isFa ? 'وضعیت اتصال' : 'Network Diagnostics'}
-            leftIcon={
-              wsStatus === 'connected' ? (
-                <Wifi className="w-3.5 h-3.5 text-[var(--vr-success)]" />
-              ) : (
-                <WifiOff className="w-3.5 h-3.5 text-[var(--vr-warning)]" />
-              )
-            }
-            onClick={() => {
-              const next = !showDiagnostics;
-              if (next) void getRtcEngine().collectDiagnostics();
-              setShowDiagnostics(next);
-            }}
-          >
-            <span className="hidden md:inline">
-              {wsStatus === 'connected' ? (isFa ? 'متصل' : 'Connected') : isFa ? 'در حال اتصال…' : 'Reconnecting'}
-            </span>
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="xs"
-            iconOnly
-            aria-label="Theme"
-            className="hidden sm:inline-flex"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          >
-            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="xs"
-            className="hidden sm:inline-flex"
-            onClick={() => setLocale(locale === 'fa' ? 'en' : 'fa')}
-          >
-            {locale === 'fa' ? 'EN' : 'فا'}
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="xs"
-            leftIcon={<LogOut className="w-3.5 h-3.5" />}
-            onClick={handleLeaveRoom}
-          >
-            <span className="hidden sm:inline">{t.leaveRoom}</span>
-          </Button>
-
-          {me?.role === 'host' && (
-            <Button variant="destructive" size="xs" onClick={() => setConfirmEndModal(true)}>
-              <span className="hidden sm:inline">{t.endSession}</span>
-              <span className="sm:hidden">{isFa ? 'پایان' : 'End'}</span>
+              {personalLayout.stripPlacement === 'side'
+                ? isFa
+                  ? 'نوار افراد به پایین'
+                  : 'Move Strip Bottom'
+                : isFa
+                  ? 'نوار افراد به کنار'
+                  : 'Move Strip Side'}
             </Button>
-          )}
-        </div>
-      </header>
-
-      {/* Quick Network Strip (when Diagnostics modal is closed) */}
-      {netQuality && !showDiagnostics && (iceDiagnostics?.hasTurn === false || wsStatus !== 'connected') && (
-        <div className="relative z-10 px-4 sm:px-5 py-1.5 bg-[var(--vr-surface-subtle)] border-b border-[var(--vr-border)] text-xs flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3 text-[var(--vr-muted)]">
-            {wsStatus !== 'connected' && (
-              <span className="text-[var(--vr-warning)] font-medium">
-                WebSocket: {wsStatus}
-              </span>
-            )}
-            {iceDiagnostics && !iceDiagnostics.hasTurn && (
-              <span>
-                {isFa
-                  ? 'سرور TURN فعال نیست (در برخی شبکه‌های محدود ممکن است نیاز به TURN باشد).'
-                  : 'STUN-only mode (TURN relay not configured).'}
-              </span>
-            )}
+            <Button
+              variant="secondary"
+              size="xs"
+              onClick={() =>
+                updatePersonalLayout((prev) => ({
+                  ...prev,
+                  hiddenZones: { ...prev.hiddenZones, strip: !prev.hiddenZones.strip },
+                }))
+              }
+            >
+              {!personalLayout.hiddenZones.strip
+                ? isFa
+                  ? 'مخفی کردن نوار افراد'
+                  : 'Hide Strip'
+                : isFa
+                  ? 'نمایش نوار افراد'
+                  : 'Show Strip'}
+            </Button>
+            <Button
+              variant="secondary"
+              size="xs"
+              onClick={() =>
+                updatePersonalLayout((prev) => ({
+                  ...prev,
+                  zoneOrder: [...prev.zoneOrder].reverse(),
+                }))
+              }
+            >
+              {isFa ? 'جابجایی چپ/راست' : 'Swap Sides'}
+            </Button>
+            <Button variant="secondary" size="xs" onClick={() => setLayoutEditorOpen(true)}>
+              {isFa ? 'پیش‌تنظیم‌ها…' : 'Presets…'}
+            </Button>
+            <Button variant="primary" size="xs" onClick={() => setCustomizeLayoutMode(false)}>
+              {isFa ? 'تأیید' : 'Done'}
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            size="xs"
-            onClick={() => {
-              void getRtcEngine().collectDiagnostics();
-              setShowDiagnostics(true);
-            }}
-          >
-            {isFa ? 'جزئیات عیب‌یابی' : 'Diagnostics'}
-          </Button>
         </div>
       )}
 
       {/* Room Status / Breakout / Notice Banner */}
       {(activeRecording || session?.aiConsentEnabled || myBreakout || breakoutBanner || roomNotice) && (
-        <div className="relative z-10 px-4 py-1.5 bg-[var(--vr-surface-subtle)] border-b border-[var(--vr-border)] text-xs flex flex-wrap items-center justify-between gap-2">
+        <div className="relative z-10 px-4 py-1.5 bg-[var(--meeting-surface)]/80 border-b border-[var(--meeting-border)] text-xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3">
             {activeRecording && (
-              <span className="text-[var(--vr-danger)] font-semibold">
+              <span className="text-rose-400 font-semibold">
                 {isFa ? 'جلسه در حال ضبط است' : 'Session recording active.'}
               </span>
             )}
             {session?.aiConsentEnabled && (
-              <span className="text-[var(--vr-accent)] font-medium">{t.privacyConsentNote}</span>
+              <span className="text-[var(--vornroom-primary)] font-medium">{t.privacyConsentNote}</span>
             )}
             {myBreakout && (
-              <span className="font-semibold text-[var(--vr-primary)] dark:text-[var(--vr-peach)]">
+              <span className="font-semibold text-fuchsia-200">
                 {isFa ? `گروه «${myBreakout.name}»` : `Breakout Room: ${myBreakout.name}`}
               </span>
             )}
             {breakoutBanner && (
-              <span className="font-semibold text-[var(--vr-warning)]">
+              <span className="font-semibold text-amber-300">
                 {isFa ? 'پیام مدرس:' : 'Broadcast:'} {breakoutBanner}
               </span>
             )}
             {roomNotice && (
-              <span className="inline-flex items-center gap-1.5 text-[var(--vr-ink)] font-medium">
+              <span className="inline-flex items-center gap-1.5 text-[var(--meeting-text)] font-medium">
                 <span>{roomNotice}</span>
                 <button type="button" onClick={() => setRoomNotice('')} className="cursor-pointer opacity-70 hover:opacity-100">
                   <X className="w-3 h-3" />
@@ -2816,293 +3416,362 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         </div>
       )}
 
-      {/* Main Workspace: Central Stage + Contextual Side Panel */}
-      <div className="relative z-10 flex-1 min-h-0 flex">
-        <section className="flex-1 min-w-0 flex flex-col p-2.5 sm:p-4 gap-2.5 sm:gap-3 overflow-hidden">
-          {/* Stage Mode Switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <div className="inline-flex items-center gap-1 p-1 rounded-[var(--vr-radius-md)] bg-[var(--vr-surface)] border border-[var(--vr-border)] overflow-x-auto max-w-full">
-              <button
-                type="button"
-                onClick={() => setStageTab('video')}
-                aria-pressed={stageTab === 'video'}
-                className={`h-8 px-3 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                  stageTab === 'video'
-                    ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] shadow-[var(--vr-shadow-xs)]'
-                    : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>{isFa ? 'ویدیو' : 'Video Stage'}</span>
-              </button>
-
-              {session?.enabledTools?.['whiteboard'] !== false && (
+      {/* Main Adaptive Workspace: Stage + Optional Participant Strip + Contextual Side Panel */}
+      <div ref={workspaceRowRef} className="relative z-10 flex-1 min-h-0 flex flex-row overflow-hidden">
+        <div
+          style={{ order: zoneOrderMap.stage * 10 }}
+          className={`flex-1 min-w-0 flex overflow-hidden ${
+            showParticipantStripOnStage && personalLayout.stripPlacement === 'bottom' ? 'flex-col' : 'flex-row'
+          }`}
+        >
+          <section className="flex-1 min-w-0 min-h-0 flex flex-col p-2 sm:p-3.5 gap-2 overflow-hidden">
+            {/* Subtle Stage Controls (Mobile Stage Tabs + Video Layout Switcher) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 md:hidden">
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-[10px] bg-[var(--meeting-surface)] border border-[var(--meeting-border)] overflow-x-auto max-w-full">
                 <button
                   type="button"
-                  onClick={() => setStageTab('whiteboard')}
-                  aria-pressed={stageTab === 'whiteboard'}
-                  className={`h-8 px-3 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                    stageTab === 'whiteboard'
-                      ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] shadow-[var(--vr-shadow-xs)]'
-                      : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
+                  onClick={() => setStageTab('video')}
+                  aria-pressed={stageTab === 'video'}
+                  className={`h-8 px-2.5 rounded-[8px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                    stageTab === 'video' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
                   }`}
                 >
-                  <PenTool className="w-3.5 h-3.5" />
-                  <span>{isFa ? 'تخته سفید' : 'Whiteboard'}</span>
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>{isFa ? 'ویدیو' : 'Stage'}</span>
                 </button>
-              )}
-
-              {(activeFilePreview || activePresentationAsset) && (
-                <button
-                  type="button"
-                  onClick={() => setStageTab('file')}
-                  aria-pressed={stageTab === 'file'}
-                  className={`h-8 px-3 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                    stageTab === 'file'
-                      ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] shadow-[var(--vr-shadow-xs)]'
-                      : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span className="truncate max-w-[140px]">
-                    {activeFilePreview?.asset.filename || activePresentationAsset?.filename}
-                  </span>
-                </button>
+                {session?.enabledTools?.['whiteboard'] !== false && (
+                  <button
+                    type="button"
+                    onClick={() => setStageTab('whiteboard')}
+                    aria-pressed={stageTab === 'whiteboard'}
+                    className={`h-8 px-2.5 rounded-[8px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                      stageTab === 'whiteboard' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
+                    }`}
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span>{isFa ? 'تخته' : 'Board'}</span>
+                  </button>
+                )}
+                {(activeFilePreview || activePresentationAsset) && (
+                  <button
+                    type="button"
+                    onClick={() => setStageTab('file')}
+                    aria-pressed={stageTab === 'file'}
+                    className={`h-8 px-2.5 rounded-[8px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                      stageTab === 'file' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span className="truncate max-w-[110px]">
+                      {activeFilePreview?.asset.filename || activePresentationAsset?.filename}
+                    </span>
+                  </button>
+                )}
+              </div>
+              {stageTab === 'video' && (
+                <Button variant="secondary" size="xs" onClick={() => setLayoutMode(layoutMode === 'grid' ? 'speaker' : 'grid')}>
+                  {layoutMode === 'grid' ? (isFa ? 'سخنران' : 'Speaker') : isFa ? 'شبکه‌ای' : 'Grid'}
+                </Button>
               )}
             </div>
 
             {stageTab === 'video' && (
-              <Button variant="secondary" size="xs" onClick={() => setLayoutMode(layoutMode === 'grid' ? 'speaker' : 'grid')}>
-                {layoutMode === 'grid' ? (isFa ? 'نمای سخنران' : 'Speaker View') : isFa ? 'نمای شبکه‌ای' : 'Grid View'}
-              </Button>
-            )}
-          </div>
-
-          {/* Stage Content */}
-          <div className="relative flex-1 min-h-0 overflow-hidden">
-            {stageTab === 'whiteboard' && (
-              <Suspense fallback={<StageLoadingFallback label={isFa ? 'در حال بارگذاری تخته سفید…' : 'Loading whiteboard…'} />}>
-                <LazyWhiteboardCanvas
-                  ops={wbOps}
-                  canDraw={canDrawWhiteboard}
-                  locale={locale}
-                  authorKey={me?.participantKey || ''}
-                  remoteDrafts={remoteDrafts}
-                  remoteLasers={remoteLasers}
-                  syncedPageIndex={syncedWbPage}
-                  onEmitOp={(op) =>
-                    emitWs('wb:op', {
-                      pageIndex: op.pageIndex,
-                      objectId: op.objectId,
-                      opType: op.opType,
-                      data: op.payload,
-                    })
-                  }
-                  onEmitDraft={(pageIndex: number, objectId: string, shape: BoardShape | null) =>
-                    emitWs('wb:draft', {
-                      pageIndex,
-                      objectId,
-                      shape,
-                    })
-                  }
-                  onEmitLaser={(pageIndex: number, x: number, y: number, active: boolean) =>
-                    emitWs('wb:laser', {
-                      pageIndex,
-                      x,
-                      y,
-                      active,
-                    })
-                  }
-                  onEmitPageChange={(pageIndex: number) => {
-                    if (isHostOrMod) {
-                      emitWs('wb:page', { pageIndex });
-                    }
-                  }}
-                  onUploadBackdrop={isHostOrMod ? handleUploadWhiteboardBackdrop : undefined}
-                />
-              </Suspense>
-            )}
-
-            {stageTab === 'file' && (activePresentationAsset || activeFilePreview) && (
-              <Card padding="none" className="h-full flex flex-col overflow-hidden">
-                <div className="px-4 py-2 border-b border-[var(--vr-border)] flex items-center justify-between text-xs gap-3 shrink-0">
-                  <div className="min-w-0 flex items-center gap-2">
-                    <FileText className="w-4 h-4 shrink-0 text-[var(--vr-accent)]" />
-                    <span className="font-semibold truncate text-[var(--vr-ink)]">
-                      {activeFilePreview?.asset.filename || activePresentationAsset?.filename}
-                    </span>
-                    {activePresentationAsset && !activeFilePreview && (
-                      <StatusBadge tone="success">{isFa ? 'ارائه زنده' : 'Live presentation'}</StatusBadge>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {activeFilePreview && (
-                      <Button variant="secondary" size="xs" onClick={() => setFitWidth(!fitWidth)}>
-                        {fitWidth ? (isFa ? 'اندازه واقعی' : 'Actual Size') : isFa ? 'هم‌اندازه صفحه' : 'Fit Width'}
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      className="text-[var(--vr-danger)]"
-                      onClick={() => {
-                        if (activeFilePreview) {
-                          setActiveFilePreview(null);
-                          setStageTab(activePresentationAsset ? 'file' : 'video');
-                        } else if (activePresentationAsset && isHostOrMod) {
-                          emitWs('presentation:close', {});
-                          setStageTab('video');
-                        }
-                      }}
-                      disabled={Boolean(activePresentationAsset && !activeFilePreview && !isHostOrMod)}
-                      title={
-                        activePresentationAsset && !activeFilePreview && !isHostOrMod
-                          ? isFa
-                            ? 'فقط مدرس می‌تواند ارائه را ببندد'
-                            : 'Only the presenter can close the presentation'
-                          : undefined
-                      }
-                    >
-                      {isFa ? 'بستن' : 'Close'}
-                    </Button>
-                  </div>
-                </div>
-                <div className="flex-1 min-h-0 overflow-hidden bg-[var(--vr-surface-subtle)] p-2 md:p-3">
-                  {activeFilePreview ? (
-                    activeFilePreview.asset.mimeType.startsWith('image/') ? (
-                      <div className="w-full h-full overflow-auto flex items-center justify-center">
-                        <img
-                          src={activeFilePreview.url}
-                          alt={activeFilePreview.asset.filename}
-                          className={fitWidth ? 'max-w-full max-h-full object-contain' : 'max-w-none'}
-                        />
-                      </div>
-                    ) : (
-                      <iframe
-                        title={activeFilePreview.asset.filename}
-                        src={activeFilePreview.url}
-                        className="w-full h-full min-h-[320px] rounded-[var(--vr-radius-md)] border-0 bg-white"
-                      />
-                    )
-                  ) : activePresentationAsset ? (
-                    presentationUrl ? (
-                      <Suspense fallback={<StageLoadingFallback label={isFa ? 'در حال بارگذاری PDF…' : 'Loading PDF viewer…'} />}>
-                        <LazyPdfPresentation
-                          asset={activePresentationAsset}
-                          url={presentationUrl}
-                          locale={locale}
-                          canDraw={canDrawWhiteboard}
-                          isPresenter={isPresenter}
-                          canSwitchViewMode={me?.role !== 'host'}
-                          authorKey={me?.participantKey || ''}
-                          presenterView={presenterView}
-                          viewMode={pdfViewMode}
-                          localView={localPdfView}
-                          onChangeViewMode={handleChangePdfViewMode}
-                          onReturnToPresenter={handleReturnToPresenter}
-                          onUpdatePresenterView={handleUpdatePresenterView}
-                          onUpdateLocalView={setLocalPdfView}
-                          ops={wbOps}
-                          remoteDrafts={remoteDrafts}
-                          remoteLasers={remoteLasers}
-                          onEmitOp={(op) =>
-                            emitWs('wb:op', {
-                              pageIndex: op.pageIndex,
-                              objectId: op.objectId,
-                              opType: op.opType,
-                              data: op.payload,
-                              documentAssetId: activePresentationAsset.id,
-                            })
-                          }
-                          onEmitDraft={(pageIndex, objectId, shape) =>
-                            emitWs('wb:draft', {
-                              pageIndex,
-                              objectId,
-                              shape,
-                              documentAssetId: activePresentationAsset.id,
-                            })
-                          }
-                          onEmitLaser={(pageIndex, x, y, active) =>
-                            emitWs('wb:laser', {
-                              pageIndex,
-                              x,
-                              y,
-                              active,
-                              documentAssetId: activePresentationAsset.id,
-                            })
-                          }
-                        />
-                      </Suspense>
-                    ) : (
-                      <StageLoadingFallback
-                        label={presentationUrlError || (isFa ? 'در حال بارگذاری سند برای همه…' : 'Loading the shared presentation…')}
-                      />
-                    )
-                  ) : null}
-                </div>
-              </Card>
-            )}
-
-            {stageTab === 'video' && (
-              <div className={`h-full min-h-0 flex gap-2.5 overflow-hidden ${screenSharing ? 'flex-col lg:flex-row' : 'flex-col'}`}>
-                {screenSharing && (
-                  <div className="relative flex-[2.2] min-h-0 min-w-0 rounded-[var(--vr-radius-lg)] overflow-hidden bg-[#160F1B] border border-[var(--vr-peach)]/40 shadow-[var(--vr-shadow-md)] flex items-center justify-center">
-                    <video
-                      ref={(el) => {
-                        screenVideoRef.current = el;
-                        if (el && screenStreamRef.current && el.srcObject !== screenStreamRef.current) {
-                          el.srcObject = screenStreamRef.current;
-                        }
-                      }}
-                      autoPlay
-                      playsInline
-                      muted
-                      className="w-full h-full object-contain"
-                    />
-                    <div className="absolute top-3 start-3 px-2.5 py-1 rounded-[var(--vr-radius-sm)] bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] text-xs font-semibold">
-                      {isFa ? 'در حال اشتراک صفحه' : 'Sharing screen'}
-                    </div>
-                  </div>
-                )}
-
-                <div
-                  ref={cameraGridHostRef}
-                  className="flex-1 min-h-0 min-w-0 overflow-hidden grid gap-2"
-                  style={
-                    layoutMode === 'speaker' && stageCapParticipants.length > 1
-                      ? {
-                          gridTemplateColumns: '1fr',
-                          gridTemplateRows: 'minmax(0, 3fr) minmax(0, 1fr)',
-                        }
-                      : {
-                          gridTemplateColumns: `repeat(${gridCounts.cols}, minmax(0, 1fr))`,
-                          gridTemplateRows: `repeat(${gridCounts.rows}, minmax(0, 1fr))`,
-                        }
-                  }
-                >
-                  {layoutMode === 'speaker' && stageCapParticipants.length > 1 ? (
-                    <>
-                      {renderTile(stageCapParticipants[0], false)}
-                      <div
-                        className="min-h-0 min-w-0 grid gap-2 overflow-hidden"
-                        style={{
-                          gridTemplateColumns: `repeat(${speakerStripCols}, minmax(0, 1fr))`,
-                          gridTemplateRows: `repeat(${speakerStripRows}, minmax(0, 1fr))`,
-                        }}
-                      >
-                        {stageCapParticipants.slice(1).map((p) => renderTile(p, true))}
-                      </div>
-                    </>
-                  ) : (
-                    stageCapParticipants.map((p) => renderTile(p, compactTile))
-                  )}
-                </div>
+              <div className="hidden md:flex items-center justify-end gap-2 shrink-0">
+                <Button variant="secondary" size="xs" onClick={() => setLayoutMode(layoutMode === 'grid' ? 'speaker' : 'grid')}>
+                  {layoutMode === 'grid' ? (isFa ? 'نمای سخنران' : 'Speaker View') : isFa ? 'نمای شبکه‌ای' : 'Grid View'}
+                </Button>
               </div>
             )}
-          </div>
-        </section>
 
-        {/* Contextual Side Panel */}
+            {/* Stage Content */}
+            <div className="relative flex-1 min-h-0 overflow-hidden">
+              {stageTab === 'whiteboard' && (
+                <Suspense fallback={<StageLoadingFallback label={isFa ? 'در حال بارگذاری تخته سفید…' : 'Loading whiteboard…'} />}>
+                  <LazyWhiteboardCanvas
+                    ops={wbOps}
+                    canDraw={canDrawWhiteboard}
+                    locale={locale}
+                    authorKey={me?.participantKey || ''}
+                    remoteDrafts={remoteDrafts}
+                    remoteLasers={remoteLasers}
+                    syncedPageIndex={syncedWbPage}
+                    onEmitOp={(op) =>
+                      emitWs('wb:op', {
+                        pageIndex: op.pageIndex,
+                        objectId: op.objectId,
+                        opType: op.opType,
+                        data: op.payload,
+                      })
+                    }
+                    onEmitDraft={(pageIndex: number, objectId: string, shape: BoardShape | null) =>
+                      emitWs('wb:draft', {
+                        pageIndex,
+                        objectId,
+                        shape,
+                      })
+                    }
+                    onEmitLaser={(pageIndex: number, x: number, y: number, active: boolean) =>
+                      emitWs('wb:laser', {
+                        pageIndex,
+                        x,
+                        y,
+                        active,
+                      })
+                    }
+                    onEmitPageChange={(pageIndex: number) => {
+                      if (isHostOrMod) {
+                        emitWs('wb:page', { pageIndex });
+                      }
+                    }}
+                    onUploadBackdrop={isHostOrMod ? handleUploadWhiteboardBackdrop : undefined}
+                  />
+                </Suspense>
+              )}
+
+              {stageTab === 'file' && (activePresentationAsset || activeFilePreview) && (
+                <Card padding="none" className="h-full flex flex-col overflow-hidden bg-[var(--meeting-surface)] border-[var(--meeting-border)]">
+                  <div className="px-4 py-2 border-b border-[var(--meeting-border)] flex items-center justify-between text-xs gap-3 shrink-0">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <FileText className="w-4 h-4 shrink-0 text-[var(--vornroom-primary)]" />
+                      <span className="font-semibold truncate text-[var(--meeting-text)]">
+                        {activeFilePreview?.asset.filename || activePresentationAsset?.filename}
+                      </span>
+                      {activePresentationAsset && !activeFilePreview && (
+                        <StatusBadge tone="success">{isFa ? 'ارائه زنده' : 'Live presentation'}</StatusBadge>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {activeFilePreview && (
+                        <Button variant="secondary" size="xs" onClick={() => setFitWidth(!fitWidth)}>
+                          {fitWidth ? (isFa ? 'اندازه واقعی' : 'Actual Size') : isFa ? 'هم‌اندازه صفحه' : 'Fit Width'}
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="text-rose-400"
+                        onClick={() => {
+                          if (activeFilePreview) {
+                            setActiveFilePreview(null);
+                            setStageTab(activePresentationAsset ? 'file' : 'video');
+                          } else if (activePresentationAsset && isHostOrMod) {
+                            emitWs('presentation:close', {});
+                            setStageTab('video');
+                          }
+                        }}
+                        disabled={Boolean(activePresentationAsset && !activeFilePreview && !isHostOrMod)}
+                        title={
+                          activePresentationAsset && !activeFilePreview && !isHostOrMod
+                            ? isFa
+                              ? 'فقط مدرس می‌تواند ارائه را ببندد'
+                              : 'Only the presenter can close the presentation'
+                            : undefined
+                        }
+                      >
+                        {isFa ? 'بستن' : 'Close'}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="flex-1 min-h-0 overflow-hidden bg-[var(--meeting-bg)] p-2 md:p-3">
+                    {activeFilePreview ? (
+                      activeFilePreview.asset.mimeType.startsWith('image/') ? (
+                        <div className="w-full h-full overflow-auto flex items-center justify-center">
+                          <img
+                            src={activeFilePreview.url}
+                            alt={activeFilePreview.asset.filename}
+                            className={fitWidth ? 'max-w-full max-h-full object-contain' : 'max-w-none'}
+                          />
+                        </div>
+                      ) : (
+                        <iframe
+                          title={activeFilePreview.asset.filename}
+                          src={activeFilePreview.url}
+                          className="w-full h-full min-h-[320px] rounded-[var(--vr-radius-md)] border-0 bg-white"
+                        />
+                      )
+                    ) : activePresentationAsset ? (
+                      presentationUrl ? (
+                        <Suspense fallback={<StageLoadingFallback label={isFa ? 'در حال بارگذاری PDF…' : 'Loading PDF viewer…'} />}>
+                          <LazyPdfPresentation
+                            asset={activePresentationAsset}
+                            url={presentationUrl}
+                            locale={locale}
+                            canDraw={canDrawWhiteboard}
+                            isPresenter={isPresenter}
+                            canSwitchViewMode={me?.role !== 'host'}
+                            authorKey={me?.participantKey || ''}
+                            presenterView={presenterView}
+                            viewMode={pdfViewMode}
+                            localView={localPdfView}
+                            onChangeViewMode={handleChangePdfViewMode}
+                            onReturnToPresenter={handleReturnToPresenter}
+                            onUpdatePresenterView={handleUpdatePresenterView}
+                            onUpdateLocalView={setLocalPdfView}
+                            ops={wbOps}
+                            remoteDrafts={remoteDrafts}
+                            remoteLasers={remoteLasers}
+                            onEmitOp={(op) =>
+                              emitWs('wb:op', {
+                                pageIndex: op.pageIndex,
+                                objectId: op.objectId,
+                                opType: op.opType,
+                                data: op.payload,
+                                documentAssetId: activePresentationAsset.id,
+                              })
+                            }
+                            onEmitDraft={(pageIndex, objectId, shape) =>
+                              emitWs('wb:draft', {
+                                pageIndex,
+                                objectId,
+                                shape,
+                                documentAssetId: activePresentationAsset.id,
+                              })
+                            }
+                            onEmitLaser={(pageIndex, x, y, active) =>
+                              emitWs('wb:laser', {
+                                pageIndex,
+                                x,
+                                y,
+                                active,
+                                documentAssetId: activePresentationAsset.id,
+                              })
+                            }
+                          />
+                        </Suspense>
+                      ) : (
+                        <StageLoadingFallback
+                          label={presentationUrlError || (isFa ? 'در حال بارگذاری سند برای همه…' : 'Loading the shared presentation…')}
+                        />
+                      )
+                    ) : null}
+                  </div>
+                </Card>
+              )}
+
+              {stageTab === 'video' && (
+                <div className={`h-full min-h-0 flex gap-2.5 overflow-hidden ${screenSharing ? 'flex-col lg:flex-row' : 'flex-col'}`}>
+                  {screenSharing && (
+                    <div className="relative flex-[2.2] min-h-0 min-w-0 rounded-[14px] overflow-hidden bg-[#17151D] border border-white/15 flex items-center justify-center">
+                      <video
+                        ref={(el) => {
+                          screenVideoRef.current = el;
+                          if (el && screenStreamRef.current && el.srcObject !== screenStreamRef.current) {
+                            el.srcObject = screenStreamRef.current;
+                          }
+                        }}
+                        autoPlay
+                        playsInline
+                        muted
+                        className="w-full h-full object-contain"
+                      />
+                      <div className="absolute top-3 start-3 px-2.5 py-1 rounded-[8px] bg-[var(--vornroom-plum)] text-white text-xs font-semibold">
+                        {isFa ? 'در حال اشتراک صفحه' : 'Sharing screen'}
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    ref={cameraGridHostRef}
+                    className="flex-1 min-h-0 min-w-0 overflow-hidden grid gap-2"
+                    style={
+                      layoutMode === 'speaker' && stageCapParticipants.length > 1
+                        ? {
+                            gridTemplateColumns: '1fr',
+                            gridTemplateRows: 'minmax(0, 3fr) minmax(0, 1fr)',
+                          }
+                        : {
+                            gridTemplateColumns: `repeat(${gridCounts.cols}, minmax(0, 1fr))`,
+                            gridTemplateRows: `repeat(${gridCounts.rows}, minmax(0, 1fr))`,
+                          }
+                    }
+                  >
+                    {layoutMode === 'speaker' && stageCapParticipants.length > 1 ? (
+                      <>
+                        {renderTile(stageCapParticipants[0], false)}
+                        <div
+                          className="min-h-0 min-w-0 grid gap-2 overflow-hidden"
+                          style={{
+                            gridTemplateColumns: `repeat(${speakerStripCols}, minmax(0, 1fr))`,
+                            gridTemplateRows: `repeat(${speakerStripRows}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {stageCapParticipants.slice(1).map((p) => renderTile(p, true))}
+                        </div>
+                      </>
+                    ) : (
+                      stageCapParticipants.map((p) => renderTile(p, compactTile))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Participant Strip Below Whiteboard / PDF Stage (Local Workspace Preference) */}
+          {showParticipantStripOnStage && personalLayout.stripPlacement === 'bottom' && (
+            <>
+              {customizeLayoutMode && (
+                <div
+                  role="separator"
+                  aria-label={isFa ? 'تغییر اندازه نوار شرکت‌کنندگان' : 'Resize participant strip'}
+                  onPointerDown={handleStartResizeStrip}
+                  className="hidden md:block vorn-resize-handle-row shrink-0"
+                />
+              )}
+              <div
+                className="hidden sm:flex flex-row border-t w-full items-stretch shrink-0 border-[var(--meeting-border)] bg-[var(--meeting-surface)]/75 p-2 gap-2 overflow-auto fv-palette-scroll"
+                style={{ height: `${Math.max(128, Math.min(220, personalLayout.stripSizePx))}px` }}
+              >
+                {stageCapParticipants.slice(0, 6).map((p) => (
+                  <div key={p.id} className="w-44 h-full shrink-0">
+                    {renderTile(p, true)}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Participant Strip Beside Stage (Independently Orderable in Local Workspace) */}
+        {stripBesideStage && (
+          <>
+            {customizeLayoutMode && (
+              <div
+                role="separator"
+                style={{ order: zoneOrderMap.strip * 10 + (zoneOrderMap.strip < zoneOrderMap.stage ? 1 : -1) }}
+                aria-label={isFa ? 'تغییر اندازه نوار شرکت‌کنندگان' : 'Resize participant strip'}
+                onPointerDown={handleStartResizeStrip}
+                className="hidden md:block vorn-resize-handle shrink-0"
+              />
+            )}
+            <div
+              style={{
+                order: zoneOrderMap.strip * 10,
+                width: `${clampedWorkspace.stripSideWidth}px`,
+              }}
+              className="hidden sm:flex flex-col shrink-0 border-x border-[var(--meeting-border)] bg-[var(--meeting-surface)]/75 p-2 gap-2 overflow-auto fv-palette-scroll h-full"
+            >
+              {stageCapParticipants.slice(0, 6).map((p) => (
+                <div key={p.id} className="h-32 w-full shrink-0">
+                  {renderTile(p, true)}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* Desktop Resize Divider for Side Panel when Customize Layout Mode is active */}
+        {sidePanel && customizeLayoutMode && (
+          <div
+            role="separator"
+            style={{ order: zoneOrderMap.panel * 10 + (zoneOrderMap.panel < zoneOrderMap.stage ? 1 : -1) }}
+            aria-label={isFa ? 'تغییر اندازه پنل کناری' : 'Resize side panel'}
+            onPointerDown={handleStartResizeSidePanel}
+            className="hidden sm:block vorn-resize-handle shrink-0"
+          />
+        )}
+
+        {/* Contextual Side Panel (Responsive bottom-sheet on mobile, resizable on desktop) */}
         {sidePanel && (
           <RoomSidePanel
             sidePanel={sidePanel}
@@ -3227,154 +3896,44 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             onToggleAiAudioClip={handleToggleAiAudioClip}
             onUploadAudioForTranscribe={handleUploadAudioForTranscribe}
             onRunAiAnalysis={handleRunAiAnalysis}
+            style={{
+              order: zoneOrderMap.panel * 10,
+              ...(workspaceWidthPx >= 640 ? { width: `${clampedWorkspace.panelWidth}px` } : {}),
+            }}
           />
         )}
       </div>
 
-      {/* Bottom Meeting Control Dock */}
-      <footer className="relative z-40 min-h-16 py-2 pb-safe shrink-0 px-2 sm:px-5 border-t border-[var(--vr-border)] bg-[var(--vr-surface)] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 overflow-visible">
-        <div className="flex items-center flex-wrap gap-1 sm:gap-1.5">
-          <Button
-            variant={micEnabled ? 'secondary' : 'destructive'}
-            size="sm"
-            onClick={() => void toggleMic()}
-            aria-label={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
-            leftIcon={micEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-            className="px-2.5 sm:px-3.5"
-          >
-            <span className="hidden md:inline">{micEnabled ? (isFa ? 'صدا باز' : 'Mic On') : isFa ? 'بی‌صدا' : 'Muted'}</span>
-          </Button>
-
-          <Button
-            variant={camEnabled && !audioOnly ? 'secondary' : 'destructive'}
-            size="sm"
-            onClick={() => void toggleCam()}
-            aria-label={camEnabled ? 'Turn off camera' : 'Turn on camera'}
-            leftIcon={camEnabled && !audioOnly ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
-            className="px-2.5 sm:px-3.5"
-          >
-            <span className="hidden md:inline">
-              {camEnabled && !audioOnly ? (isFa ? 'دوربین' : 'Cam On') : isFa ? 'بسته' : 'Cam Off'}
-            </span>
-          </Button>
-
-          {session?.enabledTools?.['screenShare'] !== false && (
-            <Button
-              variant={screenSharing ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => void toggleScreenShare()}
-              leftIcon={<MonitorUp className="w-4 h-4" />}
-              className="px-2.5 sm:px-3"
-              aria-label={screenSharing ? (isFa ? 'توقف اشتراک صفحه' : 'Stop screen share') : isFa ? 'اشتراک صفحه' : 'Share screen'}
-            >
-              <span className="hidden lg:inline">
-                {screenSharing ? (isFa ? 'توقف اشتراک' : 'Stop Share') : isFa ? 'اشتراک صفحه' : 'Share Screen'}
-              </span>
-            </Button>
-          )}
-
-          <Button
-            variant={audioOnly ? 'tertiary' : 'secondary'}
-            size="sm"
-            onClick={toggleAudioOnly}
-            title={isFa ? 'فقط صدا' : 'Audio-Only'}
-            aria-label={isFa ? 'فقط صدا' : 'Audio-Only'}
-            leftIcon={<SlidersHorizontal className="w-4 h-4" />}
-            className="px-2.5 sm:px-3"
-          >
-            <span className="hidden xl:inline">{isFa ? 'فقط صدا' : 'Audio-Only'}</span>
-          </Button>
-
-          <Button
-            variant={me?.handRaised ? 'tertiary' : 'secondary'}
-            size="sm"
-            onClick={() => emitWs('hand:toggle', { raised: !me?.handRaised })}
-            aria-label={isFa ? 'بالا بردن دست' : 'Raise Hand'}
-            leftIcon={<Hand className="w-4 h-4" />}
-            className="px-2.5 sm:px-3"
-          >
-            <span className="hidden lg:inline">{isFa ? 'بالا بردن دست' : 'Raise Hand'}</span>
-          </Button>
-
-          {session?.enabledTools?.['reactions'] !== false && (
-            <div className="relative">
-              <Button
-                variant={showReactionsMenu ? 'primary' : 'secondary'}
-                size="sm"
-                iconOnly
-                aria-label={isFa ? 'واکنش‌ها و استیکر' : 'Reactions'}
-                onClick={() => setShowReactionsMenu((prev) => !prev)}
-              >
-                <Smile className="w-4 h-4" />
-              </Button>
-              {showReactionsMenu && (
-                <div className="vr-card-elevated vr-animate-modal absolute bottom-12 start-0 z-[90] p-1.5 flex items-center gap-1">
-                  {['👏', '👍', '❤️', '🔥', '🎉', '❓'].map((emoji) => (
-                    <button
-                      key={emoji}
-                      type="button"
-                      onClick={() => {
-                        emitWs('reaction:send', { emoji });
-                        setShowReactionsMenu(false);
-                      }}
-                      className="h-9 w-9 rounded-[var(--vr-radius-sm)] hover:bg-[var(--vr-surface-subtle)] text-lg inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {isHostOrMod && (
-            <Button
-              variant={activeRecording ? 'destructive' : 'secondary'}
-              size="sm"
-              disabled={recordingBusy}
-              onClick={() => void handleToggleRecording()}
-              leftIcon={<Radio className="w-4 h-4" />}
-              className="px-2.5 sm:px-3"
-            >
-              <span className="hidden lg:inline">
-                {activeRecording ? (isFa ? 'توقف ضبط' : 'Stop REC') : isFa ? 'ضبط MP4' : 'Record MP4'}
-              </span>
-            </Button>
-          )}
-        </div>
-
-        {/* Panel Toggles */}
-        <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto fv-palette-scroll-hide max-w-full py-0.5">
-          {[
-            { id: 'participants', icon: Users, label: isFa ? 'افراد' : 'People', show: true },
-            { id: 'chat', icon: MessageSquare, label: isFa ? 'گفتگو' : 'Chat', show: session?.enabledTools?.['chat'] !== false },
-            { id: 'qa', icon: HelpCircle, label: isFa ? 'سؤال‌ها' : 'Q&A', show: session?.enabledTools?.['qa'] !== false },
-            { id: 'polls', icon: BarChart2, label: isFa ? 'نظرسنجی' : 'Polls', show: session?.enabledTools?.['polls'] !== false },
-            { id: 'files', icon: FileText, label: isFa ? 'فایل‌ها' : 'Files', show: session?.enabledTools?.['files'] !== false },
-            { id: 'breakouts', icon: Monitor, label: isFa ? 'گروه‌ها' : 'Breakouts', show: session?.enabledTools?.['breakouts'] !== false },
-            { id: 'ai', icon: Sparkles, label: isFa ? 'هوش مصنوعی' : 'AI', show: session?.enabledTools?.['ai'] !== false },
-          ]
-            .filter((item) => item.show)
-            .map((item) => {
-              const Icon = item.icon;
-              const active = sidePanel === item.id;
-              return (
-                <Button
-                  key={item.id}
-                  variant={active ? 'primary' : 'secondary'}
-                  size="sm"
-                  aria-label={item.label}
-                  aria-pressed={active}
-                  leftIcon={<Icon className="w-4 h-4" />}
-                  onClick={() => setSidePanel(active ? null : (item.id as SidePanel))}
-                  className="px-2.5 shrink-0"
-                >
-                  <span className="hidden xl:inline">{item.label}</span>
-                </Button>
-              );
-            })}
-        </div>
-      </footer>
+      {/* Calm Minimal Bottom Control Dock */}
+      <RoomControlBar
+        locale={locale}
+        session={session}
+        isHostOrMod={isHostOrMod}
+        micEnabled={micEnabled}
+        camEnabled={camEnabled}
+        audioOnly={audioOnly}
+        screenSharing={screenSharing}
+        handRaised={Boolean(me?.handRaised)}
+        activeRecording={Boolean(activeRecording)}
+        recordingBusy={recordingBusy}
+        sidePanel={sidePanel}
+        stageTab={stageTab}
+        joinedCount={joinedParticipants.length}
+        hasActivePresentation={Boolean(activeFilePreview || activePresentationAsset)}
+        panelOrder={personalLayout.mobilePanelOrder}
+        onToggleMic={() => void toggleMic()}
+        onToggleCam={() => void toggleCam()}
+        onToggleScreenShare={() => void toggleScreenShare()}
+        onToggleAudioOnly={() => void toggleAudioOnly()}
+        onToggleHand={() => emitWs('hand:toggle', { raised: !me?.handRaised })}
+        onSendReaction={(emoji) => emitWs('reaction:send', { emoji })}
+        onToggleRecording={() => void handleToggleRecording()}
+        onSelectSidePanel={setSidePanel}
+        onSelectStageTab={setStageTab}
+        onOpenLayoutSettings={() => setLayoutEditorOpen(true)}
+        onOpenDeviceSettings={() => setShowDeviceSettings(true)}
+        onLeaveRoom={() => void handleLeaveRoom()}
+      />
 
       {/* Floating Reactions */}
       <div className="fixed bottom-20 end-3 sm:end-6 z-[95] flex flex-col gap-1.5 pointer-events-none">
@@ -3515,54 +4074,143 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         busy={endingSession}
       />
 
-      {/* Connection Diagnostics & In-Room Device Controls Modal */}
-      <ConnectionDiagnosticsPanel
-        open={showDiagnostics}
-        onClose={() => setShowDiagnostics(false)}
+      {/* Personal Workspace Layout Editor (Local-Only) */}
+      <PersonalLayoutEditor
+        open={layoutEditorOpen}
+        onClose={() => setLayoutEditorOpen(false)}
         locale={locale}
-        isHostOrMod={isHostOrMod}
-        myKey={me?.participantKey ?? ''}
-        myBreakoutRoomId={me?.breakoutRoomId ?? null}
-        wsStatus={wsStatus}
-        audioOnly={audioOnly}
-        micEnabled={micEnabled}
-        camEnabled={camEnabled}
-        localAudioTrackState={
-          localStreamRef.current?.getAudioTracks()[0]?.readyState === 'live'
-            ? 'live'
-            : localStreamRef.current?.getAudioTracks()[0]
-              ? 'ended'
-              : 'none'
-        }
-        localAudioTrackEnabled={localStreamRef.current?.getAudioTracks()[0]?.enabled ?? null}
-        localVideoTrackState={
-          localStreamRef.current?.getVideoTracks()[0]?.readyState === 'live'
-            ? 'live'
-            : localStreamRef.current?.getVideoTracks()[0]
-              ? 'ended'
-              : 'none'
-        }
-        localVideoTrackEnabled={localStreamRef.current?.getVideoTracks()[0]?.enabled ?? null}
-        deviceWarning={deviceWarning}
-        audioPlaybackBlocked={audioPlaybackBlocked}
-        onResumeAudio={() => void resumeRemoteAudio()}
-        iceDiagnostics={iceDiagnostics}
-        signalingStatus={signalingStatus}
-        webrtcDiagnostics={webrtcDiagnostics}
-        remoteAudioTelemetry={remoteAudioTelemetry}
-        remoteVideoTelemetry={remoteVideoTelemetry}
-        participants={joinedParticipants}
-        audioInputs={audioInputs}
-        videoInputs={videoInputs}
-        audioOutputs={audioOutputs}
-        selectedMicId={selectedMicId}
-        onSelectMicId={(id) => void switchAudioDeviceInRoom(id)}
-        selectedCamId={selectedCamId}
-        onSelectCamId={(id) => void switchVideoDeviceInRoom(id)}
-        selectedSpeakerId={selectedSpeakerId}
-        onSelectSpeakerId={(id) => setSelectedSpeakerId(id)}
-        onRefreshDiagnostics={() => getRtcEngine().collectDiagnostics()}
+        config={personalLayout}
+        customizeMode={customizeLayoutMode}
+        onToggleCustomizeMode={() => setCustomizeLayoutMode((v) => !v)}
+        onSelectPreset={handleApplyLayoutPreset}
+        onUpdateConfig={(updater) => updatePersonalLayout(updater)}
+        onResetLayout={() => {
+          const reset = savePersonalLayoutConfig(layoutScopeKey, createPresetLayoutConfig('gallery_view'));
+          setPersonalLayout(reset);
+          setLayoutMode(LAYOUT_PRESETS[reset.preset].videoMode);
+          setCustomizeLayoutMode(false);
+        }}
       />
+
+      {/* Lazy-loaded Connection Diagnostics & Export Modal (Authorized Super Admins only) */}
+      {canViewDiagnostics && showDiagnostics && (
+        <Suspense fallback={null}>
+          <LazyConnectionDiagnosticsPanel
+            open={showDiagnostics}
+            onClose={() => setShowDiagnostics(false)}
+            locale={locale}
+            isHostOrMod={isHostOrMod}
+            myKey={me?.participantKey ?? ''}
+            myBreakoutRoomId={me?.breakoutRoomId ?? null}
+            wsStatus={wsStatus}
+            audioOnly={audioOnly}
+            micEnabled={micEnabled}
+            camEnabled={camEnabled}
+            localAudioTrackState={
+              localStreamRef.current?.getAudioTracks()[0]?.readyState === 'live'
+                ? 'live'
+                : localStreamRef.current?.getAudioTracks()[0]
+                  ? 'ended'
+                  : 'none'
+            }
+            localAudioTrackEnabled={localStreamRef.current?.getAudioTracks()[0]?.enabled ?? null}
+            localVideoTrackState={
+              localStreamRef.current?.getVideoTracks()[0]?.readyState === 'live'
+                ? 'live'
+                : localStreamRef.current?.getVideoTracks()[0]
+                  ? 'ended'
+                  : 'none'
+            }
+            localVideoTrackEnabled={localStreamRef.current?.getVideoTracks()[0]?.enabled ?? null}
+            deviceWarning={deviceWarning}
+            audioPlaybackBlocked={audioPlaybackBlocked}
+            onResumeAudio={() => void resumeRemoteAudio()}
+            iceDiagnostics={iceDiagnostics}
+            signalingStatus={signalingStatus}
+            webrtcDiagnostics={webrtcDiagnostics}
+            remoteAudioTelemetry={remoteAudioTelemetry}
+            remoteVideoTelemetry={remoteVideoTelemetry}
+            participants={joinedParticipants}
+            audioInputs={audioInputs}
+            videoInputs={videoInputs}
+            audioOutputs={audioOutputs}
+            selectedMicId={selectedMicId}
+            onSelectMicId={(id) => void switchAudioDeviceInRoom(id)}
+            selectedCamId={selectedCamId}
+            onSelectCamId={(id) => void switchVideoDeviceInRoom(id)}
+            selectedSpeakerId={selectedSpeakerId}
+            onSelectSpeakerId={(id) => setSelectedSpeakerId(id)}
+            onRefreshDiagnostics={() => getRtcEngine().collectDiagnostics()}
+          />
+        </Suspense>
+      )}
+
+      {/* Non-Diagnostic In-Room Audio & Video Device Settings Modal */}
+      {!canViewDiagnostics && (
+        <Modal
+          open={showDeviceSettings}
+          onClose={() => setShowDeviceSettings(false)}
+          title={isFa ? 'تنظیمات صدا و تصویر' : 'Audio & Video Settings'}
+          size="sm"
+        >
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs text-[var(--meeting-muted)] mb-1">
+                {isFa ? 'میکروفون' : 'Microphone'}
+              </label>
+              <Select
+                aria-label="In-room Microphone"
+                selectSize="sm"
+                value={selectedMicId}
+                onChange={(e) => void switchAudioDeviceInRoom(e.target.value)}
+              >
+                <option value="">{isFa ? 'میکروفون پیش‌فرض' : 'Default Mic'}</option>
+                {audioInputs.map((d, i) => (
+                  <option key={d.deviceId || i} value={d.deviceId}>
+                    {d.label || `Mic ${i + 1}`}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--meeting-muted)] mb-1">
+                {isFa ? 'دوربین' : 'Camera'}
+              </label>
+              <Select
+                aria-label="In-room Camera"
+                selectSize="sm"
+                value={selectedCamId}
+                onChange={(e) => void switchVideoDeviceInRoom(e.target.value)}
+              >
+                <option value="">{isFa ? 'دوربین پیش‌فرض' : 'Default Camera'}</option>
+                {videoInputs.map((d, i) => (
+                  <option key={d.deviceId || i} value={d.deviceId}>
+                    {d.label || `Camera ${i + 1}`}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-xs text-[var(--meeting-muted)] mb-1">
+                {isFa ? 'بلندگو / خروجی صدا' : 'Speaker Output'}
+              </label>
+              <Select
+                aria-label="In-room Speaker"
+                selectSize="sm"
+                value={selectedSpeakerId}
+                onChange={(e) => setSelectedSpeakerId(e.target.value)}
+              >
+                <option value="">{isFa ? 'بلندگوی پیش‌فرض' : 'Default Speaker'}</option>
+                {audioOutputs.map((d, i) => (
+                  <option key={d.deviceId || i} value={d.deviceId}>
+                    {d.label || `Speaker ${i + 1}`}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Audio Autoplay Resume Prompt */}
       {audioPlaybackBlocked && (
@@ -3579,169 +4227,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           participantKey={key}
           stream={stream}
           speakerId={selectedSpeakerId}
+          diagnosticsActive={showDiagnostics && canViewDiagnostics}
           onElement={registerRemoteAudioElement}
           onPlaybackStateChange={updateRemoteAudioPlaybackState}
           onAudioTelemetry={handleAudioTelemetryUpdate}
         />
       ))}
     </div>
-  );
-};
-
-const RemoteVideo: React.FC<{
-  participantKey: string;
-  stream: MediaStream;
-  onVideoTelemetry: (participantKey: string, telemetry: RemoteVideoRenderTelemetry | null) => void;
-}> = ({ participantKey, stream, onVideoTelemetry }) => {
-  const ref = useRef<HTMLVideoElement | null>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.srcObject = stream;
-
-    const emitTelemetry = () => {
-      const quality =
-        typeof el.getVideoPlaybackQuality === 'function' ? el.getVideoPlaybackQuality() : null;
-      const totalFrames = quality ? quality.totalVideoFrames : null;
-      const width = el.videoWidth > 0 ? el.videoWidth : null;
-      const height = el.videoHeight > 0 ? el.videoHeight : null;
-      onVideoTelemetry(participantKey, {
-        elementAttached: true,
-        paused: el.paused,
-        videoWidth: width,
-        videoHeight: height,
-        totalVideoFrames: totalFrames,
-        framesRenderedVerified: Boolean((width && height) || (totalFrames !== null && totalFrames > 0)),
-        updatedAt: new Date().toISOString(),
-      });
-    };
-
-    const ensurePlay = () => {
-      void el.play().catch(() => {});
-      emitTelemetry();
-    };
-    ensurePlay();
-
-    const videoTracks = stream.getVideoTracks();
-    for (const tr of videoTracks) {
-      tr.addEventListener('unmute', ensurePlay);
-    }
-    el.addEventListener('loadeddata', emitTelemetry);
-    el.addEventListener('playing', emitTelemetry);
-    el.addEventListener('resize', emitTelemetry);
-    stream.addEventListener('addtrack', ensurePlay);
-    const pollId = window.setInterval(emitTelemetry, 2000);
-
-    return () => {
-      window.clearInterval(pollId);
-      for (const tr of videoTracks) {
-        tr.removeEventListener('unmute', ensurePlay);
-      }
-      el.removeEventListener('loadeddata', emitTelemetry);
-      el.removeEventListener('playing', emitTelemetry);
-      el.removeEventListener('resize', emitTelemetry);
-      stream.removeEventListener('addtrack', ensurePlay);
-      el.srcObject = null;
-      onVideoTelemetry(participantKey, null);
-    };
-  }, [participantKey, stream, onVideoTelemetry]);
-  return <video ref={ref} autoPlay playsInline muted className="w-full h-full object-contain bg-[#160F1B]" />;
-};
-
-const RemoteAudio: React.FC<{
-  participantKey: string;
-  stream: MediaStream;
-  speakerId?: string;
-  onElement: (participantKey: string, element: HTMLAudioElement | null) => void;
-  onPlaybackStateChange: (participantKey: string, blocked: boolean) => void;
-  onAudioTelemetry: (participantKey: string, telemetry: RemoteAudioPlaybackTelemetry | null) => void;
-}> = ({ participantKey, stream, speakerId, onElement, onPlaybackStateChange, onAudioTelemetry }) => {
-  const ref = useRef<HTMLAudioElement | null>(null);
-  useEffect(() => {
-    const el = ref.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
-    if (!el) return;
-    el.srcObject = stream;
-    if (speakerId && typeof el.setSinkId === 'function') {
-      void el.setSinkId(speakerId).catch(() => {});
-    }
-
-    let isBlocked = false;
-    const emitTelemetry = () => {
-      const liveAudioCount = stream.getAudioTracks().filter((t) => t.readyState === 'live').length;
-      const active = Boolean(
-        liveAudioCount > 0 && !isBlocked && !el.paused && !el.muted && el.volume > 0,
-      );
-      onAudioTelemetry(participantKey, {
-        elementAttached: true,
-        paused: el.paused,
-        muted: el.muted,
-        volume: el.volume,
-        readyState: el.readyState,
-        autoplayBlocked: isBlocked,
-        playbackActive: active,
-        updatedAt: new Date().toISOString(),
-      });
-    };
-
-    const audioTracks = stream.getAudioTracks();
-    const tryPlay = () => {
-      if (stream.getAudioTracks().filter((t) => t.readyState === 'live').length === 0) {
-        isBlocked = false;
-        onPlaybackStateChange(participantKey, false);
-        emitTelemetry();
-        return;
-      }
-      void el
-        .play()
-        .then(() => {
-          isBlocked = false;
-          onPlaybackStateChange(participantKey, false);
-          emitTelemetry();
-        })
-        .catch(() => {
-          isBlocked = true;
-          onPlaybackStateChange(participantKey, true);
-          emitTelemetry();
-        });
-    };
-
-    tryPlay();
-    for (const tr of audioTracks) {
-      tr.addEventListener('unmute', tryPlay);
-    }
-    el.addEventListener('playing', emitTelemetry);
-    el.addEventListener('pause', emitTelemetry);
-    el.addEventListener('volumechange', emitTelemetry);
-    el.addEventListener('waiting', emitTelemetry);
-    stream.addEventListener('addtrack', tryPlay);
-    document.addEventListener('pointerdown', tryPlay);
-    document.addEventListener('keydown', tryPlay);
-    return () => {
-      for (const tr of audioTracks) {
-        tr.removeEventListener('unmute', tryPlay);
-      }
-      el.removeEventListener('playing', emitTelemetry);
-      el.removeEventListener('pause', emitTelemetry);
-      el.removeEventListener('volumechange', emitTelemetry);
-      el.removeEventListener('waiting', emitTelemetry);
-      stream.removeEventListener('addtrack', tryPlay);
-      document.removeEventListener('pointerdown', tryPlay);
-      document.removeEventListener('keydown', tryPlay);
-      onPlaybackStateChange(participantKey, false);
-      onAudioTelemetry(participantKey, null);
-      el.srcObject = null;
-      onElement(participantKey, null);
-    };
-  }, [participantKey, stream, speakerId, onElement, onPlaybackStateChange, onAudioTelemetry]);
-
-  return (
-    <audio
-      ref={(el) => {
-        ref.current = el;
-        onElement(participantKey, el);
-      }}
-      autoPlay
-      className="hidden"
-    />
   );
 };
