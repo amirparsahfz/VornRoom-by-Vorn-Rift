@@ -1375,4 +1375,5 @@ Users must be able to arrange their own workspace without affecting anyone else.
 Camera, microphone, screen sharing, and all participant resources must be released correctly when no longer needed.
 
 Every part of the application should be questioned for unnecessary complexity, CPU consumption, GPU consumption, memory usage, network traffic, and JavaScript payload.
+
 **Build VornRoom into a clean, fast, reliable, beautifully organized, and production-quality collaboration platform without breaking the technology that already works.**
