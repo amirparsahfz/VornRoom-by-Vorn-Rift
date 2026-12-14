@@ -83,20 +83,22 @@ export const ClassesPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth }
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <aside className="lg:col-span-3 lg:sticky lg:top-20 space-y-3">
-          <Card padding="sm" className="space-y-1">
+          <Card padding="sm" className="space-y-1.5">
             <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--vr-muted)]">
               {isFa ? 'مراحل جلسه' : 'Session stages'}
             </div>
-            {CLASS_STEPS.map((step) => (
-              <a
-                key={step.anchor}
-                href={`#${step.anchor}`}
-                className="flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--vr-radius-sm)] text-xs font-medium text-[var(--vr-ink-soft)] hover:bg-[var(--vr-surface-subtle)] hover:text-[var(--vr-ink)]"
-              >
-                <span className="font-mono-tabular text-[11px] font-bold text-[var(--vr-accent)]">{step.no}</span>
-                <span className="truncate">{isFa ? step.titleFa : step.titleEn}</span>
-              </a>
-            ))}
+            <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 fv-palette-scroll">
+              {CLASS_STEPS.map((step) => (
+                <a
+                  key={step.anchor}
+                  href={`#${step.anchor}`}
+                  className="flex items-center gap-2.5 min-h-[40px] sm:min-h-0 px-3 lg:px-2.5 py-2 rounded-[var(--vr-radius-sm)] text-xs font-medium text-[var(--vr-ink-soft)] bg-[var(--vr-surface-subtle)] lg:bg-transparent hover:bg-[var(--vr-surface-subtle)] hover:text-[var(--vr-ink)] shrink-0 lg:shrink"
+                >
+                  <span className="font-mono-tabular text-[11px] font-bold text-[var(--vr-accent)]">{step.no}</span>
+                  <span className="whitespace-nowrap lg:whitespace-normal lg:truncate">{isFa ? step.titleFa : step.titleEn}</span>
+                </a>
+              ))}
+            </div>
             <div className="pt-2">
               <Button variant="primary" size="md" className="w-full" onClick={startAction}>
                 {t.startSession}

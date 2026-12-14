@@ -102,10 +102,10 @@ export const PersonalLayoutEditor: React.FC<PersonalLayoutEditorProps> = ({
                   key={preset.id}
                   type="button"
                   onClick={() => onSelectPreset(preset.id)}
-                  className={`text-start p-2.5 rounded-[10px] border cursor-pointer transition-colors ${
+                  className={`text-start min-h-[48px] p-3 rounded-[12px] border cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[var(--vornroom-plum,#502D55)]/55 border-[var(--vornroom-primary,#935073)] text-white'
-                      : 'bg-[var(--meeting-surface,#17151D)] border-[var(--meeting-border,rgba(245,241,246,0.09))] hover:border-white/25'
+                      ? 'bg-[var(--vornroom-plum,#7135A5)]/45 border-[var(--vornroom-primary,#A855F7)] text-white shadow-xs'
+                      : 'bg-[var(--meeting-surface,#12101A)] border-[var(--meeting-border,rgba(187,165,204,0.14))] hover:border-white/25'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 font-semibold">
@@ -150,10 +150,10 @@ export const PersonalLayoutEditor: React.FC<PersonalLayoutEditorProps> = ({
                   stripPlacement: prev.stripPlacement === 'side' ? 'bottom' : 'side',
                 }))
               }
-              className="min-h-[40px] px-3 rounded-[8px] border border-[var(--meeting-border,rgba(245,241,246,0.12))] flex items-center justify-between cursor-pointer hover:bg-white/5"
+              className="min-h-[44px] px-3 rounded-[10px] border border-[var(--meeting-border,rgba(187,165,204,0.14))] flex items-center justify-between cursor-pointer hover:bg-white/5"
             >
               <span>{isFa ? 'موقعیت نوار شرکت‌کنندگان' : 'Participant Strip Position'}</span>
-              <span className="font-semibold text-[#E3BED1]">
+              <span className="font-semibold text-[var(--meeting-lavender,#BBA5CC)]">
                 {config.stripPlacement === 'side' ? (isFa ? 'کناری' : 'Side') : isFa ? 'پایین' : 'Bottom'}
               </span>
             </button>
@@ -166,7 +166,7 @@ export const PersonalLayoutEditor: React.FC<PersonalLayoutEditorProps> = ({
                   hiddenZones: { ...prev.hiddenZones, strip: !prev.hiddenZones.strip },
                 }))
               }
-              className="min-h-[40px] px-3 rounded-[8px] border border-[var(--meeting-border,rgba(245,241,246,0.12))] flex items-center justify-between cursor-pointer hover:bg-white/5"
+              className="min-h-[44px] px-3 rounded-[10px] border border-[var(--meeting-border,rgba(187,165,204,0.14))] flex items-center justify-between cursor-pointer hover:bg-white/5"
             >
               <span>{isFa ? 'نوار حاضران' : 'Participant Strip'}</span>
               <span className="inline-flex items-center gap-1 font-semibold">
@@ -193,7 +193,7 @@ export const PersonalLayoutEditor: React.FC<PersonalLayoutEditorProps> = ({
                     disabled={idx === 0}
                     aria-label={`Move ${zone} earlier`}
                     onClick={() => moveZone(zone, -1)}
-                    className="p-0.5 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                    className="h-8 w-8 rounded-md hover:bg-white/10 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center"
                   >
                     <ArrowLeft className={`w-3.5 h-3.5 ${isFa ? 'rotate-180' : ''}`} />
                   </button>
@@ -202,7 +202,7 @@ export const PersonalLayoutEditor: React.FC<PersonalLayoutEditorProps> = ({
                     disabled={idx === config.zoneOrder.length - 1}
                     aria-label={`Move ${zone} later`}
                     onClick={() => moveZone(zone, 1)}
-                    className="p-0.5 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                    className="h-8 w-8 rounded-md hover:bg-white/10 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center"
                   >
                     <ArrowRight className={`w-3.5 h-3.5 ${isFa ? 'rotate-180' : ''}`} />
                   </button>
@@ -213,13 +213,13 @@ export const PersonalLayoutEditor: React.FC<PersonalLayoutEditorProps> = ({
         </div>
 
         {/* Simplified Mobile Panel Order */}
-        <div className="p-3 rounded-[10px] border border-[var(--meeting-border,rgba(245,241,246,0.09))] bg-[var(--meeting-surface,#17151D)] space-y-2">
+        <div className="p-3 rounded-[10px] border border-[var(--meeting-border,rgba(187,165,204,0.14))] bg-[var(--meeting-surface,#12101A)] space-y-2">
           <div className="font-semibold">{isFa ? 'ترتیب ابزارها در منو' : 'Drawer Tool Order'}</div>
           <div className="flex flex-wrap gap-1.5">
             {(config.mobilePanelOrder || DEFAULT_PANEL_ORDER).map((panelId, idx, arr) => (
               <div
                 key={panelId}
-                className="px-2 py-1 rounded-[8px] border border-[var(--meeting-border,rgba(245,241,246,0.12))] inline-flex items-center gap-1.5 bg-[var(--meeting-bg,#101014)]"
+                className="px-2 py-1 rounded-[8px] border border-[var(--meeting-border,rgba(187,165,204,0.16))] inline-flex items-center gap-1.5 bg-[var(--meeting-bg,#0B0910)]"
               >
                 <span>{panelLabels[panelId]}</span>
                 <button
@@ -227,7 +227,7 @@ export const PersonalLayoutEditor: React.FC<PersonalLayoutEditorProps> = ({
                   disabled={idx === 0}
                   aria-label={`Move ${panelId} earlier`}
                   onClick={() => moveMobilePanel(panelId, -1)}
-                  className="p-0.5 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                  className="h-7 w-7 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center"
                 >
                   <ArrowLeft className={`w-3 h-3 ${isFa ? 'rotate-180' : ''}`} />
                 </button>
@@ -236,7 +236,7 @@ export const PersonalLayoutEditor: React.FC<PersonalLayoutEditorProps> = ({
                   disabled={idx === arr.length - 1}
                   aria-label={`Move ${panelId} later`}
                   onClick={() => moveMobilePanel(panelId, 1)}
-                  className="p-0.5 hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                  className="h-7 w-7 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer inline-flex items-center justify-center"
                 >
                   <ArrowRight className={`w-3 h-3 ${isFa ? 'rotate-180' : ''}`} />
                 </button>

@@ -117,7 +117,7 @@ export const CreateSessionModal: React.FC<CreateSessionModalProps> = ({
                   setTemplate(nextTpl);
                   if (nextTpl === 'webinar') setPublicReg(true);
                 }}
-                className={`h-9 px-3 rounded-[var(--vr-radius-md)] text-xs font-semibold border cursor-pointer transition-colors ${
+                className={`min-h-[44px] sm:min-h-0 sm:h-9 px-3 rounded-[var(--vr-radius-md)] text-xs font-semibold border cursor-pointer transition-colors ${
                   active
                     ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] border-transparent'
                     : 'bg-[var(--vr-surface-subtle)] text-[var(--vr-ink)] border-[var(--vr-border)] hover:border-[var(--vr-border-strong)]'

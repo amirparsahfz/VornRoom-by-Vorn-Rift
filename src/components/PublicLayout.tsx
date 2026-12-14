@@ -124,7 +124,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                 aria-label={isFa ? 'منو' : 'Menu'}
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((v) => !v)}
-                className="md:hidden h-10 w-10 inline-flex items-center justify-center rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] bg-[var(--vr-surface)] text-[var(--vr-ink)] cursor-pointer"
+                className="md:hidden h-11 w-11 inline-flex items-center justify-center rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] bg-[var(--vr-surface)] text-[var(--vr-ink)] cursor-pointer"
               >
                 {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               </button>
@@ -134,8 +134,8 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
 
         {/* Mobile Nav Drawer */}
         {menuOpen && (
-          <div className="md:hidden border-t border-[var(--vr-border)] bg-[var(--vr-surface)] max-h-[75dvh] overflow-y-auto fv-palette-scroll">
-            <div className="vr-container py-3 space-y-1">
+          <div className="md:hidden border-t border-[var(--vr-border)] bg-[var(--vr-surface)] max-h-[78dvh] overflow-y-auto fv-palette-scroll vr-animate-sheet pb-safe">
+            <div className="vr-container py-3 space-y-1.5">
               {navItems.map((item) => {
                 const active = currentPath === item.path;
                 return (
@@ -143,7 +143,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                     key={item.path}
                     type="button"
                     onClick={() => go(item.path)}
-                    className={`w-full h-11 px-3 rounded-[var(--vr-radius-md)] flex items-center justify-between text-sm text-start cursor-pointer ${
+                    className={`w-full min-h-[44px] px-3 rounded-[var(--vr-radius-md)] flex items-center justify-between text-sm text-start cursor-pointer ${
                       active
                         ? 'bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] dark:text-[var(--vr-peach)] font-semibold'
                         : 'text-[var(--vr-ink-soft)] hover:bg-[var(--vr-surface-subtle)]'
@@ -153,7 +153,40 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                   </button>
                 );
               })}
-              <div className="pt-2 border-t border-[var(--vr-border)]">
+              <div className="pt-2.5 mt-1 border-t border-[var(--vr-border)] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1 p-1 rounded-[var(--vr-radius-md)] bg-[var(--vr-surface-subtle)] border border-[var(--vr-border)]">
+                    {THEME_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      const active = theme === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setTheme(opt.id)}
+                          aria-pressed={active}
+                          aria-label={isFa ? opt.fa : opt.en}
+                          className={`min-h-[38px] px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[var(--vr-surface)] text-[var(--vr-ink)] shadow-[var(--vr-shadow-xs)]'
+                              : 'text-[var(--vr-muted)] hover:text-[var(--vr-ink)]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isFa ? opt.fa : opt.en}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setLocale(isFa ? 'en' : 'fa')}
+                    leftIcon={<Globe className="w-3.5 h-3.5 text-[var(--vr-accent)]" />}
+                  >
+                    <span dir="ltr">{isFa ? 'EN' : 'فا'}</span>
+                  </Button>
+                </div>
                 <Button
                   variant="primary"
                   size="md"
@@ -189,9 +222,9 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
               type="button"
               aria-label={isFa ? 'بستن اعلان' : 'Dismiss announcement'}
               onClick={() => setDismissedIds((prev) => [...prev, visible[0].id])}
-              className="shrink-0 text-[var(--vr-muted)] hover:text-[var(--vr-ink)] cursor-pointer p-1"
+              className="shrink-0 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-[var(--vr-muted)] hover:text-[var(--vr-ink)] cursor-pointer p-1.5 sm:p-1"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
           </div>
         </div>
@@ -199,7 +232,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
 
       <main className="flex-1">{children}</main>
 
-      <footer className="border-t border-[var(--vr-border)] bg-[var(--vr-surface)] mt-14 sm:mt-20">
+      <footer className="border-t border-[var(--vr-border)] bg-[var(--vr-surface)] mt-14 sm:mt-20 pb-safe">
         <div className="vr-container py-10 sm:py-12">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
             <div className="sm:col-span-2 space-y-3">
@@ -214,7 +247,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
               </p>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--vr-muted)] mb-2">
                 {isFa ? 'پلتفرم' : 'Platform'}
               </h2>
@@ -223,14 +256,14 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                   key={item.path}
                   type="button"
                   onClick={() => go(item.path)}
-                  className="block py-1 text-sm text-[var(--vr-ink-soft)] hover:text-[var(--vr-primary)] text-start cursor-pointer"
+                  className="block w-full py-2 sm:py-1 text-sm text-[var(--vr-ink-soft)] hover:text-[var(--vr-primary)] text-start cursor-pointer"
                 >
                   {item.label}
                 </button>
               ))}
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--vr-muted)] mb-2">
                 {isFa ? 'کمک و ارتباط' : 'Support'}
               </h2>
@@ -239,7 +272,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                   key={item.path}
                   type="button"
                   onClick={() => go(item.path)}
-                  className="block py-1 text-sm text-[var(--vr-ink-soft)] hover:text-[var(--vr-primary)] text-start cursor-pointer"
+                  className="block w-full py-2 sm:py-1 text-sm text-[var(--vr-ink-soft)] hover:text-[var(--vr-primary)] text-start cursor-pointer"
                 >
                   {item.label}
                 </button>
@@ -247,7 +280,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="block py-1 text-sm text-[var(--vr-ink-soft)] hover:text-[var(--vr-primary)] text-start cursor-pointer"
+                className="block w-full py-2 sm:py-1 text-sm text-[var(--vr-ink-soft)] hover:text-[var(--vr-primary)] text-start cursor-pointer"
               >
                 {t.signIn}
               </button>
@@ -266,7 +299,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                       type="button"
                       onClick={() => setTheme(opt.id)}
                       aria-pressed={active}
-                      className={`h-7 px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`min-h-[40px] sm:min-h-0 sm:h-7 px-3 sm:px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                         active
                           ? 'bg-[var(--vr-surface)] text-[var(--vr-ink)] shadow-[var(--vr-shadow-xs)]'
                           : 'text-[var(--vr-muted)] hover:text-[var(--vr-ink)]'

@@ -362,21 +362,21 @@ export const TicketingDrawer: React.FC<TicketingDrawerProps> = ({
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <Button
-                          size="xs"
+                          size="sm"
                           variant={tk.isActive ? 'tertiary' : 'secondary'}
                           onClick={() => void handleToggleTicketActive(tk.id, tk.isActive)}
                         >
                           {tk.isActive ? (isFa ? 'فعال' : 'Active') : isFa ? 'متوقف' : 'Paused'}
                         </Button>
                         <Button
-                          size="xs"
+                          size="sm"
                           variant="ghost"
                           iconOnly
                           aria-label={isFa ? 'حذف بلیط' : 'Delete tier'}
                           className="text-[var(--vr-danger)]"
                           onClick={() => void handleDeleteTicketTier(tk.id)}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                         </Button>
                       </div>
                     </div>
@@ -412,7 +412,7 @@ export const TicketingDrawer: React.FC<TicketingDrawerProps> = ({
                     <option value="fixed_toman">{isFa ? 'مبلغ ثابت (تومان)' : 'Fixed Toman'}</option>
                   </Select>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap gap-2">
                   <Input
                     inputSize="sm"
                     type="number"
@@ -421,7 +421,7 @@ export const TicketingDrawer: React.FC<TicketingDrawerProps> = ({
                     value={cpValue}
                     onChange={(e) => setCpValue(Math.max(1, Number(e.target.value) || 1))}
                     placeholder={cpType === 'percent' ? '%' : 'تومان'}
-                    className="flex-1 tabular-nums"
+                    className="flex-1 min-w-[5rem] tabular-nums"
                   />
                   <Input
                     inputSize="sm"
@@ -456,7 +456,7 @@ export const TicketingDrawer: React.FC<TicketingDrawerProps> = ({
                         </div>
                       </div>
                       <Button
-                        size="xs"
+                        size="sm"
                         variant={cp.active ? 'tertiary' : 'secondary'}
                         onClick={() => void handleToggleCouponActive(cp.id, cp.active)}
                       >
@@ -493,90 +493,172 @@ export const TicketingDrawer: React.FC<TicketingDrawerProps> = ({
                 className="py-6"
               />
             ) : (
-              <TableWrapper>
-                <table className="w-full text-xs">
-                  <thead className="border-b border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] text-[var(--vr-muted)]">
-                    <tr>
-                      <th className="p-3 text-start font-semibold">{isFa ? 'شرکت‌کننده' : 'Attendee'}</th>
-                      <th className="p-3 text-start font-semibold">{isFa ? 'بلیط' : 'Ticket'}</th>
-                      <th className="p-3 text-start font-semibold">{isFa ? 'مبلغ' : 'Paid'}</th>
-                      <th className="p-3 text-start font-semibold">{isFa ? 'کد ورود' : 'Code'}</th>
-                      <th className="p-3 text-start font-semibold">{isFa ? 'وضعیت' : 'Status'}</th>
-                      <th className="p-3 text-end font-semibold">{isFa ? 'مدیریت' : 'Actions'}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--vr-border)]">
-                    {filteredRegs.map((r) => (
-                      <tr key={r.id} className="hover:bg-[var(--vr-surface-subtle)]/60">
-                        <td className="p-3">
-                          <div className="font-semibold text-[var(--vr-ink)]">{r.fullName}</div>
-                          <div className="text-[11px] text-[var(--vr-muted)] tabular-nums">{r.phone || r.email}</div>
-                        </td>
-                        <td className="p-3">
-                          <div className="text-[var(--vr-ink)]">{isFa ? r.ticketTitleFa : r.ticketTitleEn}</div>
-                          <div className="text-[11px] text-[var(--vr-muted)] tabular-nums">
-                            ×{formatNumber(r.quantity, locale)}
+              <>
+                {/* Mobile Stacked Cards (< md) */}
+                <div className="md:hidden space-y-2.5">
+                  {filteredRegs.map((r) => (
+                    <div key={r.id} className="vr-card p-3 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-[var(--vr-ink)] truncate">{r.fullName}</div>
+                          <div className="text-[11px] text-[var(--vr-muted)] tabular-nums truncate">
+                            {r.phone || r.email}
                           </div>
-                        </td>
-                        <td className="p-3 tabular-nums font-medium">{formatToman(r.totalPaidToman, locale)}</td>
-                        <td className="p-3 font-mono-tabular font-semibold">{r.ticketCode}</td>
-                        <td className="p-3">
-                          <div className="flex flex-wrap gap-1">
-                            <StatusBadge
-                              tone={
-                                r.paymentStatus === 'paid' || r.paymentStatus === 'free'
-                                  ? 'success'
-                                  : r.paymentStatus === 'pending'
-                                    ? 'warning'
-                                    : 'danger'
+                        </div>
+                        <span className="font-mono-tabular font-semibold text-[var(--vr-ink-soft)] shrink-0">
+                          {r.ticketCode}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="text-[var(--vr-ink-soft)]">
+                          {isFa ? r.ticketTitleFa : r.ticketTitleEn} ×{formatNumber(r.quantity, locale)} ·{' '}
+                          <span className="font-semibold text-[var(--vr-ink)] tabular-nums">
+                            {formatToman(r.totalPaidToman, locale)}
+                          </span>
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          <StatusBadge
+                            tone={
+                              r.paymentStatus === 'paid' || r.paymentStatus === 'free'
+                                ? 'success'
+                                : r.paymentStatus === 'pending'
+                                  ? 'warning'
+                                  : 'danger'
+                            }
+                          >
+                            {r.paymentStatus === 'free'
+                              ? isFa ? 'رایگان' : 'Free'
+                              : r.paymentStatus === 'paid'
+                                ? isFa ? 'پرداخت‌شده' : 'Paid'
+                                : r.paymentStatus === 'pending'
+                                  ? isFa ? 'در انتظار' : 'Pending'
+                                  : r.paymentStatus}
+                          </StatusBadge>
+                          {r.checkinStatus === 'checked_in' && (
+                            <StatusBadge tone="info">{isFa ? 'واردشده' : 'Checked-in'}</StatusBadge>
+                          )}
+                        </div>
+                      </div>
+
+                      {(r.paymentStatus === 'pending' || r.paymentStatus === 'paid' || r.paymentStatus === 'free') && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {r.paymentStatus === 'pending' && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={() => void handleUpdateRegStatus(r.id, { paymentStatus: 'paid' })}
+                            >
+                              {isFa ? 'تایید پرداخت' : 'Mark Paid'}
+                            </Button>
+                          )}
+                          {(r.paymentStatus === 'paid' || r.paymentStatus === 'free') && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                void handleUpdateRegStatus(r.id, {
+                                  checkinStatus: r.checkinStatus === 'checked_in' ? 'registered' : 'checked_in',
+                                })
                               }
                             >
-                              {r.paymentStatus === 'free'
-                                ? isFa ? 'رایگان' : 'Free'
-                                : r.paymentStatus === 'paid'
-                                  ? isFa ? 'پرداخت‌شده' : 'Paid'
-                                  : r.paymentStatus === 'pending'
-                                    ? isFa ? 'در انتظار' : 'Pending'
-                                    : r.paymentStatus}
-                            </StatusBadge>
-                            {r.checkinStatus === 'checked_in' && (
-                              <StatusBadge tone="info">{isFa ? 'واردشده' : 'Checked-in'}</StatusBadge>
-                            )}
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {r.paymentStatus === 'pending' && (
-                              <Button
-                                size="xs"
-                                variant="primary"
-                                onClick={() => void handleUpdateRegStatus(r.id, { paymentStatus: 'paid' })}
-                              >
-                                {isFa ? 'تایید پرداخت' : 'Mark Paid'}
-                              </Button>
-                            )}
-                            {(r.paymentStatus === 'paid' || r.paymentStatus === 'free') && (
-                              <Button
-                                size="xs"
-                                variant="secondary"
-                                onClick={() =>
-                                  void handleUpdateRegStatus(r.id, {
-                                    checkinStatus: r.checkinStatus === 'checked_in' ? 'registered' : 'checked_in',
-                                  })
+                              {r.checkinStatus === 'checked_in'
+                                ? isFa ? 'لغو حضور' : 'Undo Check-in'
+                                : isFa ? 'ثبت حضور' : 'Check-in'}
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Table (>= md) */}
+                <TableWrapper className="hidden md:block">
+                  <table className="w-full text-xs">
+                    <thead className="border-b border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] text-[var(--vr-muted)]">
+                      <tr>
+                        <th className="p-3 text-start font-semibold">{isFa ? 'شرکت‌کننده' : 'Attendee'}</th>
+                        <th className="p-3 text-start font-semibold">{isFa ? 'بلیط' : 'Ticket'}</th>
+                        <th className="p-3 text-start font-semibold">{isFa ? 'مبلغ' : 'Paid'}</th>
+                        <th className="p-3 text-start font-semibold">{isFa ? 'کد ورود' : 'Code'}</th>
+                        <th className="p-3 text-start font-semibold">{isFa ? 'وضعیت' : 'Status'}</th>
+                        <th className="p-3 text-end font-semibold">{isFa ? 'مدیریت' : 'Actions'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--vr-border)]">
+                      {filteredRegs.map((r) => (
+                        <tr key={r.id} className="hover:bg-[var(--vr-surface-subtle)]/60">
+                          <td className="p-3">
+                            <div className="font-semibold text-[var(--vr-ink)]">{r.fullName}</div>
+                            <div className="text-[11px] text-[var(--vr-muted)] tabular-nums">{r.phone || r.email}</div>
+                          </td>
+                          <td className="p-3">
+                            <div className="text-[var(--vr-ink)]">{isFa ? r.ticketTitleFa : r.ticketTitleEn}</div>
+                            <div className="text-[11px] text-[var(--vr-muted)] tabular-nums">
+                              ×{formatNumber(r.quantity, locale)}
+                            </div>
+                          </td>
+                          <td className="p-3 tabular-nums font-medium">{formatToman(r.totalPaidToman, locale)}</td>
+                          <td className="p-3 font-mono-tabular font-semibold">{r.ticketCode}</td>
+                          <td className="p-3">
+                            <div className="flex flex-wrap gap-1">
+                              <StatusBadge
+                                tone={
+                                  r.paymentStatus === 'paid' || r.paymentStatus === 'free'
+                                    ? 'success'
+                                    : r.paymentStatus === 'pending'
+                                      ? 'warning'
+                                      : 'danger'
                                 }
                               >
-                                {r.checkinStatus === 'checked_in'
-                                  ? isFa ? 'لغو حضور' : 'Undo Check-in'
-                                  : isFa ? 'ثبت حضور' : 'Check-in'}
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableWrapper>
+                                {r.paymentStatus === 'free'
+                                  ? isFa ? 'رایگان' : 'Free'
+                                  : r.paymentStatus === 'paid'
+                                    ? isFa ? 'پرداخت‌شده' : 'Paid'
+                                    : r.paymentStatus === 'pending'
+                                      ? isFa ? 'در انتظار' : 'Pending'
+                                      : r.paymentStatus}
+                              </StatusBadge>
+                              {r.checkinStatus === 'checked_in' && (
+                                <StatusBadge tone="info">{isFa ? 'واردشده' : 'Checked-in'}</StatusBadge>
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-3">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {r.paymentStatus === 'pending' && (
+                                <Button
+                                  size="xs"
+                                  variant="primary"
+                                  onClick={() => void handleUpdateRegStatus(r.id, { paymentStatus: 'paid' })}
+                                >
+                                  {isFa ? 'تایید پرداخت' : 'Mark Paid'}
+                                </Button>
+                              )}
+                              {(r.paymentStatus === 'paid' || r.paymentStatus === 'free') && (
+                                <Button
+                                  size="xs"
+                                  variant="secondary"
+                                  onClick={() =>
+                                    void handleUpdateRegStatus(r.id, {
+                                      checkinStatus: r.checkinStatus === 'checked_in' ? 'registered' : 'checked_in',
+                                    })
+                                  }
+                                >
+                                  {r.checkinStatus === 'checked_in'
+                                    ? isFa ? 'لغو حضور' : 'Undo Check-in'
+                                    : isFa ? 'ثبت حضور' : 'Check-in'}
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrapper>
+              </>
             )}
           </div>
         </div>

@@ -29,15 +29,15 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
   xs: 'h-8 px-2.5 text-xs gap-1.5 rounded-[var(--vr-radius-sm)]',
-  sm: 'h-9 px-3.5 text-xs gap-1.5 rounded-[var(--vr-radius-md)]',
-  md: 'h-10 px-4 text-sm gap-2 rounded-[var(--vr-radius-md)]',
+  sm: 'min-h-[44px] sm:min-h-0 sm:h-9 px-3.5 text-xs gap-1.5 rounded-[var(--vr-radius-md)]',
+  md: 'min-h-[44px] sm:min-h-0 sm:h-10 px-4 text-sm gap-2 rounded-[var(--vr-radius-md)]',
   lg: 'h-11 px-5 text-sm gap-2 rounded-[var(--vr-radius-md)]',
 };
 
 const ICON_SIZE_CLASSES: Record<ButtonSize, string> = {
   xs: 'h-8 w-8 p-0 rounded-[var(--vr-radius-sm)]',
-  sm: 'h-9 w-9 p-0 rounded-[var(--vr-radius-md)]',
-  md: 'h-10 w-10 p-0 rounded-[var(--vr-radius-md)]',
+  sm: 'min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-9 sm:w-9 p-0 rounded-[var(--vr-radius-md)]',
+  md: 'min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-10 sm:w-10 p-0 rounded-[var(--vr-radius-md)]',
   lg: 'h-11 w-11 p-0 rounded-[var(--vr-radius-md)]',
 };
 

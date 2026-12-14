@@ -1,5 +1,5 @@
 import React from 'react';
-import { Hand, Mic, MicOff, RefreshCw } from 'lucide-react';
+import { Hand, Maximize2, Mic, MicOff, Minimize2, RefreshCw } from 'lucide-react';
 import type { RoomParticipant } from '../../shared/types.ts';
 import type { RemoteVideoRenderTelemetry } from './ConnectionDiagnosticsPanel.tsx';
 import { RemoteVideo } from './RemoteMediaRenderers.tsx';
@@ -19,6 +19,9 @@ interface ParticipantTileProps {
   diagnosticsActive: boolean;
   localVideoRef: React.MutableRefObject<HTMLVideoElement | null>;
   onVideoTelemetry: (participantKey: string, telemetry: RemoteVideoRenderTelemetry | null) => void;
+  showExpandToggle?: boolean;
+  isExpanded?: boolean;
+  onToggleExpand?: () => void;
 }
 
 export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
@@ -37,6 +40,9 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
     diagnosticsActive,
     localVideoRef,
     onVideoTelemetry,
+    showExpandToggle = false,
+    isExpanded = false,
+    onToggleExpand,
   }) => {
     const isFa = locale === 'fa';
     const isReconnecting = !isMe && p.connectionStatus === 'reconnecting';
@@ -46,14 +52,16 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
     const showRemoteCam =
       !isMe && !isReconnecting && !audioOnly && hasLiveRemoteVideo && (Boolean(p.videoEnabled) || Boolean(p.screenSharing));
 
+    const micIsOn = isMe ? micEnabled : Boolean(p.audioEnabled);
+
     return (
       <div
-        className={`relative min-h-0 min-w-0 w-full h-full rounded-[14px] overflow-hidden bg-[var(--meeting-surface,#17151D)] border flex items-center justify-center transition-colors ${
+        className={`relative min-h-0 min-w-0 w-full h-full rounded-[16px] overflow-hidden bg-[var(--meeting-surface-card,#191521)] border flex items-center justify-center transition-[border-color,box-shadow] duration-150 ${
           isSpeaking
-            ? 'border-emerald-400/90 ring-1 ring-emerald-400/60'
+            ? 'border-[var(--vornroom-primary,#A855F7)] ring-2 ring-[var(--vornroom-primary,#A855F7)]/55 shadow-[0_0_24px_rgba(168,85,247,0.22)]'
             : p.role === 'host'
-              ? 'border-[var(--vornroom-primary,#935073)]/45'
-              : 'border-[var(--meeting-border,rgba(245,241,246,0.09))]'
+              ? 'border-[var(--vornroom-plum,#7135A5)]/60'
+              : 'border-[var(--meeting-border,rgba(187,165,204,0.12))]'
         }`}
       >
         {showLocalCam ? (
@@ -67,7 +75,7 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
             autoPlay
             playsInline
             muted
-            className="w-full h-full object-contain scale-x-[-1]"
+            className="w-full h-full object-cover scale-x-[-1]"
           />
         ) : showRemoteCam && remoteStream ? (
           <RemoteVideo
@@ -77,16 +85,16 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
             onVideoTelemetry={onVideoTelemetry}
           />
         ) : (
-          <div className="flex flex-col items-center gap-1.5 text-[var(--meeting-text,#F5F1F6)] px-2 text-center">
+          <div className="flex flex-col items-center gap-1.5 text-[var(--meeting-text,#F5F1F8)] px-2 text-center">
             <div
               className={`${
-                compact ? 'w-10 h-10 text-sm' : 'w-14 h-14 text-lg'
-              } rounded-full bg-[var(--vornroom-plum,#502D55)] text-white border border-white/15 flex items-center justify-center font-semibold select-none`}
+                compact ? 'w-11 h-11 text-sm' : 'w-14 h-14 text-lg'
+              } rounded-full bg-[var(--vornroom-plum,#7135A5)]/85 text-white border border-[var(--meeting-lavender,#BBA5CC)]/25 flex items-center justify-center font-semibold select-none shadow-sm`}
             >
-              {p.displayName.slice(0, 1)}
+              {p.displayName.slice(0, 1).toUpperCase()}
             </div>
             {!compact && (
-              <span className="text-[11px] text-[var(--meeting-muted,#A49BAA)] inline-flex items-center gap-1">
+              <span className="text-[11px] text-[var(--meeting-muted,#A69BAC)] inline-flex items-center gap-1">
                 {isReconnecting ? (
                   <>
                     <RefreshCw className="w-3 h-3 animate-spin text-amber-300" />
@@ -106,33 +114,41 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
 
         {watermarkName && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-10 select-none">
-            <span className="text-[var(--meeting-text,#F5F1F6)] text-base font-semibold -rotate-12">{watermarkName}</span>
+            <span className="text-[var(--meeting-text,#F5F1F8)] text-base font-semibold -rotate-12">{watermarkName}</span>
           </div>
         )}
 
+        {/* Bottom-start clean name + mic badge matching showcase */}
         <div
           className={`absolute ${
             compact ? 'bottom-1.5 start-1.5 end-1.5 text-[11px]' : 'bottom-2.5 start-2.5 end-2.5 text-xs'
-          } flex items-center justify-between gap-1 text-[var(--meeting-text,#F5F1F6)] pointer-events-none`}
+          } flex items-center justify-between gap-1.5 text-[var(--meeting-text,#F5F1F8)] pointer-events-none`}
         >
-          <div className="px-2 py-0.5 rounded-[8px] bg-[#101014]/75 border border-white/10 flex items-center gap-1.5 min-w-0">
+          <div className="px-2 py-1 rounded-[9px] bg-[#0B0910]/80 border border-white/10 flex items-center gap-1.5 min-w-0 max-w-full">
+            {micIsOn ? (
+              <Mic className="w-3 h-3 text-[var(--meeting-success,#34D399)] shrink-0" />
+            ) : (
+              <MicOff className="w-3 h-3 text-[var(--meeting-danger,#F05270)] shrink-0" />
+            )}
             {p.role === 'host' && !compact && (
-              <span className="text-[#E3BED1] font-medium shrink-0">{isFa ? 'مدرس · ' : 'Host · '}</span>
+              <span className="text-[var(--meeting-lavender,#BBA5CC)] font-medium shrink-0">{isFa ? 'مدرس ·' : 'Host ·'}</span>
             )}
             <span className="truncate max-w-[120px] font-medium">{p.displayName}</span>
             {p.handRaised && <Hand className="w-3 h-3 text-amber-300 shrink-0" />}
           </div>
-          <div
-            className={`${
-              compact ? 'h-6 w-6' : 'h-7 w-7'
-            } rounded-[8px] bg-[#101014]/75 border border-white/10 flex items-center justify-center shrink-0`}
-          >
-            {(isMe ? micEnabled : p.audioEnabled) ? (
-              <Mic className="w-3.5 h-3.5 text-emerald-400" />
-            ) : (
-              <MicOff className="w-3.5 h-3.5 text-rose-400" />
-            )}
-          </div>
+
+          {showExpandToggle && onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-label={isExpanded ? (isFa ? 'کوچک‌نمایی صحنه' : 'Exit expanded stage') : isFa ? 'بزرگ‌نمایی صحنه' : 'Expand speaker stage'}
+              className="pointer-events-auto min-w-[44px] min-h-[44px] -m-1.5 p-1.5 inline-flex items-center justify-center cursor-pointer"
+            >
+              <span className="h-8 w-8 rounded-[9px] bg-[#0B0910]/80 border border-white/15 flex items-center justify-center hover:bg-white/15 transition-colors">
+                {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     );

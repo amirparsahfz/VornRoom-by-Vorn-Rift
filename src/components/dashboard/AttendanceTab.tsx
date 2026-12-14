@@ -87,38 +87,40 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
             className="py-8"
           />
         ) : (
-          <svg viewBox="0 0 640 160" className="w-full h-40 text-[var(--vr-ink)]">
-            <defs>
-              <pattern id="vrAttendanceStripe" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="6" stroke="var(--vr-accent)" strokeWidth="2.5" strokeOpacity="0.65" />
-              </pattern>
-            </defs>
-            {overview.slice(0, 8).map((s, idx) => {
-              const maxCount = Math.max(1, ...overview.map((x) => x.attendeeCount || 1));
-              const barH = Math.max(12, Math.round(((s.attendeeCount || 0) / maxCount) * 95));
-              const x = 20 + idx * 76;
-              return (
-                <g key={s.sessionId} onClick={() => void loadSessionAttendance(s.sessionId)} className="cursor-pointer">
-                  <rect
-                    x={x}
-                    y={115 - barH}
-                    width="44"
-                    height={barH}
-                    rx="6"
-                    fill="url(#vrAttendanceStripe)"
-                    stroke="var(--vr-accent)"
-                    strokeWidth="1.5"
-                  />
-                  <text x={x + 22} y={108 - barH} textAnchor="middle" fontSize="11" fill="currentColor">
-                    {s.attendeeCount}
-                  </text>
-                  <text x={x + 22} y={136} textAnchor="middle" fontSize="10" fill="currentColor">
-                    {s.title.slice(0, 9)}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
+          <div className="overflow-x-auto fv-palette-scroll">
+            <svg viewBox="0 0 640 160" className="min-w-[480px] w-full h-40 text-[var(--vr-ink)]">
+              <defs>
+                <pattern id="vrAttendanceStripe" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="6" stroke="var(--vr-accent)" strokeWidth="2.5" strokeOpacity="0.65" />
+                </pattern>
+              </defs>
+              {overview.slice(0, 8).map((s, idx) => {
+                const maxCount = Math.max(1, ...overview.map((x) => x.attendeeCount || 1));
+                const barH = Math.max(12, Math.round(((s.attendeeCount || 0) / maxCount) * 95));
+                const x = 20 + idx * 76;
+                return (
+                  <g key={s.sessionId} onClick={() => void loadSessionAttendance(s.sessionId)} className="cursor-pointer">
+                    <rect
+                      x={x}
+                      y={115 - barH}
+                      width="44"
+                      height={barH}
+                      rx="6"
+                      fill="url(#vrAttendanceStripe)"
+                      stroke="var(--vr-accent)"
+                      strokeWidth="1.5"
+                    />
+                    <text x={x + 22} y={108 - barH} textAnchor="middle" fontSize="11" fill="currentColor">
+                      {s.attendeeCount}
+                    </text>
+                    <text x={x + 22} y={136} textAnchor="middle" fontSize="10" fill="currentColor">
+                      {s.title.slice(0, 9)}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
         )}
       </Card>
 
@@ -164,10 +166,10 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                   {isFa ? 'جزئیات حضور' : 'Participant Presence'}
                 </h3>
                 {canExport && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       variant="secondary"
-                      size="xs"
+                      size="sm"
                       leftIcon={<Download className="w-3.5 h-3.5" />}
                       onClick={() => void downloadFile(selectedSessionId, 'csv')}
                     >
@@ -175,13 +177,13 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                     </Button>
                     <Button
                       variant="secondary"
-                      size="xs"
+                      size="sm"
                       leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}
                       onClick={() => void downloadFile(selectedSessionId, 'xlsx')}
                     >
                       XLSX
                     </Button>
-                    <Button variant="secondary" size="xs" onClick={() => window.print()}>
+                    <Button variant="secondary" size="sm" onClick={() => window.print()}>
                       {isFa ? 'چاپ' : 'Print'}
                     </Button>
                   </div>
@@ -194,7 +196,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                 <div className="space-y-2.5">
                   {rows.map((row) => (
                     <div key={row.participantKey} className="vr-card-subtle p-3.5 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
                           <span className="font-semibold text-sm text-[var(--vr-ink)]">{row.displayName}</span>
                           <span className="text-xs text-[var(--vr-muted)] ms-2">
@@ -207,7 +209,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                             <span className="tabular-nums">{formatDuration(row.finalDurationSeconds, locale)}</span>
                           </StatusBadge>
                           {canCorrect && (
-                            <Button variant="ghost" size="xs" onClick={() => setCorrectTarget(row)}>
+                            <Button variant="ghost" size="sm" onClick={() => setCorrectTarget(row)}>
                               {isFa ? 'ویرایش' : 'Correct'}
                             </Button>
                           )}

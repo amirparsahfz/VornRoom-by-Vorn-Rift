@@ -126,7 +126,7 @@ export const RolesTab: React.FC<RolesTabProps> = ({
                   : isFa ? 'ساخت نقش تازه' : 'Create Custom Role'}
               </h2>
               {editingRoleId && (
-                <Button variant="secondary" size="xs" onClick={resetForm}>
+                <Button variant="secondary" size="sm" onClick={resetForm}>
                   {isFa ? 'انصراف از ویرایش' : 'New Role'}
                 </Button>
               )}
@@ -228,7 +228,7 @@ export const RolesTab: React.FC<RolesTabProps> = ({
                   {r.key !== 'org_owner' && (
                     <Button
                       variant="secondary"
-                      size="xs"
+                      size="sm"
                       leftIcon={<Pencil className="w-3.5 h-3.5" />}
                       onClick={() => startEditRole(r)}
                     >
@@ -238,7 +238,7 @@ export const RolesTab: React.FC<RolesTabProps> = ({
                   {!r.isSystem && (
                     <Button
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       iconOnly
                       aria-label={isFa ? 'حذف نقش' : 'Delete role'}
                       className="text-[var(--vr-danger)]"

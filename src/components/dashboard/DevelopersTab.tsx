@@ -101,16 +101,16 @@ export const DevelopersTab: React.FC<DevelopersTabProps> = ({
               <span>{isFa ? 'کلیدهای API (/api/v1)' : 'Scoped Public API Keys (/api/v1)'}</span>
             </div>
 
-            <form onSubmit={createApiKey} className="flex gap-2">
+            <form onSubmit={createApiKey} className="flex flex-col sm:flex-row gap-2">
               <Input
                 required
                 inputSize="sm"
                 value={newKeyName}
                 onChange={(e) => setNewKeyName(e.target.value)}
                 placeholder={isFa ? 'برچسب کلید (مثلاً: Moodle)' : 'Key label (e.g. Moodle LMS)'}
-                className="flex-1"
+                className="flex-1 min-w-0"
               />
-              <Button type="submit" variant="primary" size="sm">
+              <Button type="submit" variant="primary" size="sm" className="shrink-0">
                 {isFa ? 'ساخت کلید' : 'Create Key'}
               </Button>
             </form>
@@ -140,7 +140,7 @@ export const DevelopersTab: React.FC<DevelopersTabProps> = ({
                     {!k.revokedAt && (
                       <Button
                         variant="ghost"
-                        size="xs"
+                        size="sm"
                         className="text-[var(--vr-danger)]"
                         onClick={async () => {
                           await authFetch(`/api/orgs/${orgId}/api-keys/${k.id}`, { method: 'DELETE' });
@@ -162,7 +162,7 @@ export const DevelopersTab: React.FC<DevelopersTabProps> = ({
               <span>{isFa ? 'وب‌هوک‌های امضاشده' : 'Signed Webhooks'}</span>
             </div>
 
-            <form onSubmit={createWebhook} className="flex gap-2">
+            <form onSubmit={createWebhook} className="flex flex-col sm:flex-row gap-2">
               <Input
                 required
                 inputSize="sm"
@@ -171,9 +171,9 @@ export const DevelopersTab: React.FC<DevelopersTabProps> = ({
                 value={newWebhookUrl}
                 onChange={(e) => setNewWebhookUrl(e.target.value)}
                 placeholder="https://lms.example.com/webhooks/vornroom"
-                className="flex-1"
+                className="flex-1 min-w-0"
               />
-              <Button type="submit" variant="primary" size="sm">
+              <Button type="submit" variant="primary" size="sm" className="shrink-0">
                 {isFa ? 'ثبت' : 'Register'}
               </Button>
             </form>
@@ -189,8 +189,8 @@ export const DevelopersTab: React.FC<DevelopersTabProps> = ({
                   </code>
                   <Button
                     variant="secondary"
-                    size="xs"
-                    leftIcon={<Copy className="w-3 h-3" />}
+                    size="sm"
+                    leftIcon={<Copy className="w-3.5 h-3.5" />}
                     onClick={() => void copySecret(newWebhookSecret)}
                   >
                     {isFa ? 'کپی کلید' : 'Copy secret'}

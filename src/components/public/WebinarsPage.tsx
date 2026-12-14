@@ -500,7 +500,7 @@ export const WebinarsPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth 
       >
         <div className="space-y-5">
           {/* Stepper */}
-          <ol className="flex items-center gap-4 pb-3 border-b border-[var(--vr-border)] text-xs">
+          <ol className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3 border-b border-[var(--vr-border)] text-xs">
             {(['details', 'gateway', 'ticket'] as const).map((step, i) => {
               const label =
                 step === 'details'
@@ -602,7 +602,7 @@ export const WebinarsPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth 
                 <FormField label={isFa ? 'ایمیل (اختیاری)' : 'Email (optional)'}>
                   <Input type="email" dir="ltr" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} />
                 </FormField>
-                <div className="grid grid-cols-[1fr_4.5rem] gap-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_4.5rem] gap-2">
                   <FormField label={isFa ? 'سازمان / آموزشگاه' : 'Institute'}>
                     <Input value={regOrgName} onChange={(e) => setRegOrgName(e.target.value)} />
                   </FormField>
@@ -624,15 +624,15 @@ export const WebinarsPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth 
 
               {baseSubtotal > 0 && (
                 <div className="space-y-1.5">
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <Input
                       value={promoInput}
                       onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
                       placeholder={isFa ? 'کد تخفیف' : 'Promo code'}
                       dir="ltr"
-                      className="font-mono-tabular uppercase"
+                      className="font-mono-tabular uppercase flex-1 min-w-0"
                     />
-                    <Button variant="secondary" size="md" onClick={() => void applyPromoCode()} leftIcon={<Tag className="w-3.5 h-3.5" />}>
+                    <Button variant="secondary" size="md" onClick={() => void applyPromoCode()} leftIcon={<Tag className="w-3.5 h-3.5" />} className="shrink-0">
                       {isFa ? 'اعمال' : 'Apply'}
                     </Button>
                   </div>

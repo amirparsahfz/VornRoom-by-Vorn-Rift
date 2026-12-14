@@ -44,9 +44,9 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
 }
 
 const INPUT_HEIGHT = {
-  sm: 'h-9 text-xs px-3',
-  md: 'h-10 text-sm px-3.5',
-  lg: 'h-11 text-sm px-3.5',
+  sm: 'min-h-[40px] sm:min-h-0 sm:h-9 text-base sm:text-xs px-3',
+  md: 'min-h-[44px] sm:min-h-0 sm:h-10 text-base sm:text-sm px-3.5',
+  lg: 'h-11 text-base sm:text-sm px-3.5',
 };
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
@@ -238,7 +238,7 @@ export const Toggle: React.FC<ToggleProps> = ({
     aria-checked={checked}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className={`inline-flex items-center justify-between gap-3 text-start cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
+    className={`min-h-[44px] sm:min-h-0 inline-flex items-center justify-between gap-3 text-start cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
   >
     {(label || description) && (
       <span className="min-w-0">
@@ -281,7 +281,7 @@ export const FileInput: React.FC<FileInputProps> = ({
   className = '',
 }) => (
   <label
-    className={`inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-[var(--vr-radius-md)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] hover:bg-[var(--vr-surface-subtle)] text-xs font-semibold text-[var(--vr-ink)] cursor-pointer transition-colors ${
+    className={`inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-0 sm:h-9 px-3.5 rounded-[var(--vr-radius-md)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] hover:bg-[var(--vr-surface-subtle)] text-xs font-semibold text-[var(--vr-ink)] cursor-pointer transition-colors ${
       disabled || busy ? 'opacity-50 pointer-events-none' : ''
     } ${className}`}
   >

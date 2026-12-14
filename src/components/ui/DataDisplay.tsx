@@ -40,7 +40,7 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             disabled={opt.disabled}
             onClick={() => onChange(opt.value)}
-            className={`h-8 px-3 rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+            className={`min-h-[40px] sm:min-h-0 sm:h-8 px-3 rounded-[7px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
               fullWidth ? 'flex-1' : ''
             } ${
               active
@@ -84,7 +84,7 @@ export const Pagination: React.FC<PaginationProps> = ({
             disabled={page <= 1}
             onClick={() => onPageChange(page - 1)}
             aria-label="Previous page"
-            className="h-8 w-8 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--vr-surface-subtle)]"
+            className="h-11 w-11 sm:h-8 sm:w-8 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--vr-surface-subtle)]"
           >
             {rtl ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
@@ -96,7 +96,7 @@ export const Pagination: React.FC<PaginationProps> = ({
             disabled={page >= safeTotal}
             onClick={() => onPageChange(page + 1)}
             aria-label="Next page"
-            className="h-8 w-8 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--vr-surface-subtle)]"
+            className="h-11 w-11 sm:h-8 sm:w-8 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--vr-surface-subtle)]"
           >
             {rtl ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
           </button>

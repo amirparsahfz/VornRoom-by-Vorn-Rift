@@ -1151,7 +1151,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                   setTool(item.id as ToolType);
                   setTextEditor(null);
                 }}
-                className={`h-9 px-2.5 rounded-[var(--vr-radius-md)] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors ${
+                className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:h-9 px-2.5 rounded-[var(--vr-radius-md)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors ${
                   active
                     ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] shadow-[var(--vr-shadow-xs)]'
                     : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
@@ -1172,7 +1172,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
               setTextEditor(null);
             }}
             title={isFa ? 'نشانگر لیزری' : 'Laser Pointer'}
-            className={`h-9 px-2.5 rounded-[var(--vr-radius-md)] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[40px] sm:min-h-0 sm:h-9 px-2.5 rounded-[var(--vr-radius-md)] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors ${
               tool === 'laser'
                 ? 'bg-[var(--vr-danger)] text-white'
                 : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
@@ -1183,8 +1183,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         </div>
 
         {/* Style, History, Grid, Pages & Export */}
-        <div className="flex items-center gap-2 overflow-x-auto fv-palette-scroll max-w-full pt-1 border-t border-[var(--vr-border)] lg:border-t-0 lg:pt-0">
-          <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 overflow-x-auto fv-palette-scroll-hide max-w-full pt-1 border-t border-[var(--vr-border)] lg:border-t-0 lg:pt-0">
+          <div className="flex items-center gap-2 sm:gap-1.5 shrink-0">
             {COLORS.map((c) => (
               <button
                 key={c}
@@ -1194,7 +1194,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                 aria-pressed={color === c}
                 onClick={() => setColor(c)}
                 style={{ backgroundColor: c }}
-                className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
+                className={`w-6 h-6 sm:w-5 sm:h-5 rounded-full border-2 cursor-pointer transition-transform ${
                   color === c ? 'border-[var(--vr-focus)] scale-115' : 'border-[var(--vr-surface)] ring-1 ring-[var(--vr-border-strong)]'
                 }`}
               />
@@ -1430,8 +1430,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         onWheel={onViewportWheel}
         className={
           explicitSurfaceSize
-            ? 'relative flex-1 min-h-[240px] rounded-[var(--vr-radius-lg)] overflow-auto border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-sm)] bg-[#E9E4DC] dark:bg-[#140C18]'
-            : 'relative flex-1 min-h-[280px] rounded-[var(--vr-radius-lg)] overflow-hidden border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-sm)] bg-white flex items-center justify-center'
+            ? 'relative flex-1 min-h-[220px] rounded-[var(--vr-radius-lg)] overflow-auto border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-sm)] bg-[#E9E4DC] dark:bg-[#0B0910]'
+            : 'relative flex-1 min-h-[240px] rounded-[var(--vr-radius-lg)] overflow-hidden border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-sm)] bg-white flex items-center justify-center'
         }
       >
         <div

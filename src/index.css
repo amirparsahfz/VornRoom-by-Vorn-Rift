@@ -92,45 +92,45 @@
   }
 
   .dark {
-    --vr-bg: #150D18;
-    --vr-surface: #1D1321;
-    --vr-surface-subtle: #25192B;
-    --vr-surface-elevated: #281B2E;
-    --vr-border: rgba(246, 219, 192, 0.12);
-    --vr-border-strong: rgba(246, 219, 192, 0.24);
+    --vr-bg: #0B0910;
+    --vr-surface: #191521;
+    --vr-surface-subtle: #12101A;
+    --vr-surface-elevated: #211A2B;
+    --vr-border: rgba(187, 165, 204, 0.14);
+    --vr-border-strong: rgba(187, 165, 204, 0.26);
 
-    --vr-ink: #F5EFE7;
-    --vr-ink-soft: #DFD2DA;
-    --vr-muted: #B29EAC;
+    --vr-ink: #F5F1F8;
+    --vr-ink-soft: #DFD6EA;
+    --vr-muted: #A69BAC;
 
-    --vr-primary: #935073;
-    --vr-primary-hover: #A85E84;
+    --vr-primary: #A855F7;
+    --vr-primary-hover: #9333EA;
     --vr-primary-ink: #FFFFFF;
-    --vr-primary-soft: rgba(147, 80, 115, 0.18);
+    --vr-primary-soft: rgba(168, 85, 247, 0.16);
 
-    --vr-accent: #D798B7;
-    --vr-accent-hover: #E6B1CB;
-    --vr-accent-soft: rgba(215, 152, 183, 0.15);
+    --vr-accent: #BBA5CC;
+    --vr-accent-hover: #D4C2E2;
+    --vr-accent-soft: rgba(187, 165, 204, 0.14);
 
     --vr-warm: #E3A77A;
     --vr-warm-soft: rgba(227, 167, 122, 0.15);
 
-    --vr-success: #5BC48E;
-    --vr-success-soft: rgba(91, 196, 142, 0.16);
-    --vr-warning: #E5A254;
-    --vr-warning-soft: rgba(229, 162, 84, 0.16);
-    --vr-danger: #EF7E7E;
-    --vr-danger-soft: rgba(239, 126, 126, 0.16);
+    --vr-success: #34D399;
+    --vr-success-soft: rgba(52, 211, 153, 0.16);
+    --vr-warning: #F59E0B;
+    --vr-warning-soft: rgba(245, 158, 11, 0.16);
+    --vr-danger: #F05270;
+    --vr-danger-soft: rgba(240, 82, 112, 0.16);
     --vr-info: #7CB4EC;
     --vr-info-soft: rgba(124, 180, 236, 0.16);
 
-    --vr-scrim: rgba(7, 3, 10, 0.76);
-    --vr-focus: #F6DBC0;
+    --vr-scrim: rgba(7, 4, 12, 0.78);
+    --vr-focus: #A855F7;
 
-    --vr-shadow-xs: 0 1px 2px rgba(4, 1, 7, 0.35);
-    --vr-shadow-sm: 0 2px 8px -2px rgba(4, 1, 7, 0.45);
-    --vr-shadow-md: 0 12px 28px -8px rgba(4, 1, 7, 0.62);
-    --vr-shadow-lg: 0 22px 44px -12px rgba(4, 1, 7, 0.75);
+    --vr-shadow-xs: 0 1px 2px rgba(4, 1, 9, 0.4);
+    --vr-shadow-sm: 0 4px 12px -2px rgba(4, 1, 9, 0.5);
+    --vr-shadow-md: 0 12px 28px -8px rgba(4, 1, 9, 0.65);
+    --vr-shadow-lg: 0 22px 48px -12px rgba(4, 1, 9, 0.8);
   }
 
   html[dir='ltr'] {
@@ -325,12 +325,53 @@ html[dir='rtl'] .vr-hero-title {
   }
 }
 
+@keyframes vrSheetUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vrAmbientDrift {
+  0%, 100% {
+    opacity: 0.45;
+    transform: translate3d(-4%, 0, 0);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translate3d(4%, 0, 0);
+  }
+}
+
 .vr-animate-fade {
   animation: vrFadeIn 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .vr-animate-modal {
   animation: vrScaleIn 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.vr-animate-sheet {
+  animation: vrSheetUp 175ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.vr-ambient-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.vr-ambient-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 28%, rgba(168, 85, 247, 0.09) 48%, rgba(187, 165, 204, 0.06) 54%, transparent 72%);
+  transform: translate3d(-4%, 0, 0);
+  animation: vrAmbientDrift 9s ease-in-out infinite;
 }
 
 /* ============================================================================
@@ -434,6 +475,16 @@ html[dir='rtl'] .vr-hero-title {
   padding-top: max(0.25rem, env(safe-area-inset-top));
 }
 
+.px-safe {
+  padding-inline-start: max(0.5rem, env(safe-area-inset-left));
+  padding-inline-end: max(0.5rem, env(safe-area-inset-right));
+}
+
+.touch-target {
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .fv-page-container {
   width: 100%;
   max-width: min(92rem, 100%);
@@ -469,39 +520,47 @@ html[dir='rtl'] .vr-hero-title {
 
 /* ============================================================================
    VornRoom Calm Meeting Workspace (.vorn-meeting-shell)
-   Graphite + Cold Plum + Ambient Violet with Tier-Aware GPU Discipline
+   Plum-Cold + Cold Violet + Subtle Ambient Light with Tier-Aware GPU Discipline
    ============================================================================ */
 .vorn-meeting-shell {
-  --meeting-bg: #101014;
-  --meeting-surface: #17151D;
-  --meeting-surface-elevated: #211B27;
-  --meeting-border: rgba(255, 255, 255, 0.08);
-  --meeting-border-strong: rgba(255, 255, 255, 0.16);
-  --vornroom-plum: #502D55;
-  --vornroom-primary: #935073;
-  --ambient-violet: #756080;
-  --ambient-plum: #49334F;
-  --meeting-text: #F5F1F6;
-  --meeting-muted: #A49BAA;
+  --meeting-bg: #0B0910;
+  --meeting-surface: #12101A;
+  --meeting-surface-card: #191521;
+  --meeting-surface-elevated: #211A2B;
+  --meeting-border: rgba(187, 165, 204, 0.12);
+  --meeting-border-strong: rgba(187, 165, 204, 0.24);
+  --vornroom-plum: #7135A5;
+  --vornroom-primary: #A855F7;
+  --ambient-violet: #A855F7;
+  --ambient-plum: #7135A5;
+  --meeting-text: #F5F1F8;
+  --meeting-muted: #A69BAC;
+  --meeting-lavender: #BBA5CC;
+  --meeting-success: #34D399;
+  --meeting-danger: #F05270;
 
   /* Map shared UI primitives cleanly inside the meeting shell */
   --vr-bg: var(--meeting-bg);
-  --vr-surface: var(--meeting-surface);
-  --vr-surface-subtle: #1D1924;
+  --vr-surface: var(--meeting-surface-card);
+  --vr-surface-subtle: var(--meeting-surface);
   --vr-surface-elevated: var(--meeting-surface-elevated);
   --vr-border: var(--meeting-border);
   --vr-border-strong: var(--meeting-border-strong);
   --vr-ink: var(--meeting-text);
-  --vr-ink-soft: #DFD7E3;
+  --vr-ink-soft: #DFD6EA;
   --vr-muted: var(--meeting-muted);
-  --vr-primary: var(--vornroom-plum);
-  --vr-primary-hover: #623768;
+  --vr-primary: var(--vornroom-primary);
+  --vr-primary-hover: #9333EA;
   --vr-primary-ink: #FFFFFF;
-  --vr-primary-soft: rgba(80, 45, 85, 0.24);
-  --vr-accent: var(--vornroom-primary);
-  --vr-accent-hover: #A65E84;
-  --vr-accent-soft: rgba(147, 80, 115, 0.2);
-  --vr-focus: #B784A3;
+  --vr-primary-soft: rgba(168, 85, 247, 0.18);
+  --vr-accent: var(--meeting-lavender);
+  --vr-accent-hover: #D4C2E2;
+  --vr-accent-soft: rgba(168, 85, 247, 0.16);
+  --vr-success: var(--meeting-success);
+  --vr-success-soft: rgba(52, 211, 153, 0.16);
+  --vr-danger: var(--meeting-danger);
+  --vr-danger-soft: rgba(240, 82, 112, 0.16);
+  --vr-focus: #A855F7;
 
   background-color: var(--meeting-bg);
   color: var(--meeting-text);
@@ -514,18 +573,22 @@ html[dir='rtl'] .vr-hero-title {
   pointer-events: none;
   z-index: 0;
   background-image:
-    radial-gradient(64% 48% at 14% 10%, rgba(73, 51, 79, 0.28) 0%, rgba(73, 51, 79, 0) 70%),
-    radial-gradient(52% 46% at 88% 82%, rgba(117, 96, 128, 0.16) 0%, rgba(117, 96, 128, 0) 72%);
+    radial-gradient(58% 46% at 14% 8%, rgba(113, 53, 165, 0.24) 0%, rgba(113, 53, 165, 0) 70%),
+    radial-gradient(50% 44% at 86% 84%, rgba(168, 85, 247, 0.15) 0%, rgba(168, 85, 247, 0) 72%);
 }
 
 :root[data-perf="ultra"] .vorn-meeting-shell::before,
-:root[data-perf="low"] .vorn-meeting-shell::before {
+:root[data-perf="low"] .vorn-meeting-shell::before,
+:root[data-perf="ultra"] .vr-ambient-sheen::after,
+:root[data-perf="low"] .vr-ambient-sheen::after {
   display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vorn-meeting-shell::before {
+  .vorn-meeting-shell::before,
+  .vr-ambient-sheen::after {
     background-image: none;
+    animation: none !important;
   }
 }
 
@@ -538,7 +601,7 @@ html[dir='rtl'] .vr-hero-title {
 
 .vorn-resize-handle:hover,
 .vorn-resize-handle:focus-visible {
-  background-color: rgba(147, 80, 115, 0.45);
+  background-color: rgba(168, 85, 247, 0.5);
 }
 
 .vorn-resize-handle-row {
@@ -550,6 +613,6 @@ html[dir='rtl'] .vr-hero-title {
 
 .vorn-resize-handle-row:hover,
 .vorn-resize-handle-row:focus-visible {
-  background-color: rgba(147, 80, 115, 0.45);
+  background-color: rgba(168, 85, 247, 0.5);
 }
 

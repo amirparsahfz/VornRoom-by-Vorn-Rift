@@ -43,7 +43,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[var(--vr-scrim)] flex items-center justify-center p-3 sm:p-4 overflow-y-auto vr-animate-fade"
+      className="fixed inset-0 z-50 bg-[var(--vr-scrim)] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto vr-animate-fade"
       role="dialog"
       aria-modal="true"
       onMouseDown={(e) => {
@@ -51,10 +51,13 @@ export const Modal: React.FC<ModalProps> = ({
       }}
     >
       <div
-        className={`vr-card-elevated w-full ${MODAL_WIDTH[size]} my-auto max-h-[92dvh] flex flex-col overflow-hidden vr-animate-modal`}
+        className={`vr-card-elevated w-full ${MODAL_WIDTH[size]} sm:my-auto max-h-[90dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden rounded-b-none rounded-t-2xl sm:rounded-[var(--vr-radius-lg)] vr-animate-sheet sm:vr-animate-modal`}
       >
+        <div className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0">
+          <div className="w-10 h-1 rounded-full bg-[var(--vr-border-strong)]" />
+        </div>
         {(title || description) && (
-          <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--vr-border)] shrink-0">
+          <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 border-b border-[var(--vr-border)] shrink-0">
             <div className="min-w-0 space-y-0.5">
               {title && <h2 className="text-base sm:text-lg font-bold text-[var(--vr-ink)]">{title}</h2>}
               {description && <p className="text-xs text-[var(--vr-muted)]">{description}</p>}
@@ -63,15 +66,15 @@ export const Modal: React.FC<ModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label={closeLabel}
-              className="h-8 w-8 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] text-[var(--vr-muted)] hover:text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="h-11 w-11 sm:h-9 sm:w-9 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] text-[var(--vr-muted)] hover:text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         )}
-        <div className="p-5 overflow-y-auto fv-palette-scroll flex-1 min-h-0">{children}</div>
+        <div className={`p-4 sm:p-5 overflow-y-auto fv-palette-scroll flex-1 min-h-0 ${!footer ? 'pb-safe' : ''}`}>{children}</div>
         {footer && (
-          <div className="px-5 py-3.5 border-t border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] flex flex-wrap items-center justify-end gap-2 shrink-0">
+          <div className="px-4 sm:px-5 py-3 sm:py-3.5 pb-safe border-t border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] flex flex-wrap items-center justify-end gap-2 shrink-0">
             {footer}
           </div>
         )}
@@ -168,11 +171,11 @@ export const Drawer: React.FC<DrawerProps> = ({
       }}
     >
       <div
-        className={`w-full max-w-xl bg-[var(--vr-surface)] border-[var(--vr-border-strong)] h-full flex flex-col shadow-[var(--vr-shadow-lg)] ${
-          side === 'end' ? 'ms-auto border-s' : 'me-auto border-e'
+        className={`w-full sm:max-w-xl bg-[var(--vr-surface)] border-[var(--vr-border-strong)] h-full flex flex-col shadow-[var(--vr-shadow-lg)] ${
+          side === 'end' ? 'ms-auto sm:border-s' : 'me-auto sm:border-e'
         }`}
       >
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--vr-border)] shrink-0">
+        <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 pt-safe border-b border-[var(--vr-border)] shrink-0">
           <div className="min-w-0">
             {title && <h2 className="text-base font-bold text-[var(--vr-ink)]">{title}</h2>}
             {description && <p className="text-xs text-[var(--vr-muted)] mt-0.5">{description}</p>}
@@ -181,12 +184,12 @@ export const Drawer: React.FC<DrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="h-8 w-8 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] text-[var(--vr-muted)] hover:text-[var(--vr-ink)] inline-flex items-center justify-center shrink-0 cursor-pointer"
+            className="h-11 w-11 sm:h-9 sm:w-9 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] text-[var(--vr-muted)] hover:text-[var(--vr-ink)] inline-flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto fv-palette-scroll flex-1 min-h-0">{children}</div>
+        <div className="p-4 sm:p-5 pb-safe overflow-y-auto fv-palette-scroll flex-1 min-h-0">{children}</div>
       </div>
     </div>
   );
@@ -225,7 +228,7 @@ export const AlertBanner: React.FC<AlertBannerProps> = ({
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss"
-          className="text-[var(--vr-muted)] hover:text-[var(--vr-ink)] cursor-pointer shrink-0"
+          className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-[var(--vr-muted)] hover:text-[var(--vr-ink)] cursor-pointer shrink-0"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>

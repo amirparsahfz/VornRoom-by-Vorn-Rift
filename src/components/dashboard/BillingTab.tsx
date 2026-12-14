@@ -183,14 +183,14 @@ export const BillingTab: React.FC<BillingTabProps> = ({
                   <div className="flex items-center gap-1.5">
                     <Button
                       variant="primary"
-                      size="xs"
+                      size="sm"
                       onClick={() => void verifySandboxPayment(pay.referenceCode, 'verified')}
                     >
                       {isFa ? 'تایید آزمایشی' : 'Verify Success'}
                     </Button>
                     <Button
                       variant="destructive"
-                      size="xs"
+                      size="sm"
                       onClick={() => void verifySandboxPayment(pay.referenceCode, 'failed')}
                     >
                       {isFa ? 'ناموفق' : 'Simulate Failure'}

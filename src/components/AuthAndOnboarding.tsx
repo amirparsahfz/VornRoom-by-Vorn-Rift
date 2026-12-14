@@ -307,7 +307,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, defaultTab 
               </Card>
             )}
 
-            <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <Checkbox
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
@@ -319,7 +319,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, defaultTab 
                   resetMessages();
                   setTab('recovery');
                 }}
-                className="text-xs font-medium text-[var(--vr-primary)] dark:text-[var(--vr-peach)] hover:underline cursor-pointer"
+                className="text-xs font-medium text-[var(--vr-primary)] dark:text-[var(--vr-peach)] hover:underline cursor-pointer py-1"
               >
                 {isFa ? 'بازیابی با کد یک‌بارمصرف' : 'Use recovery token'}
               </button>
@@ -423,7 +423,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, defaultTab 
                   onChange={(e) => setRegDisplayName(e.target.value)}
                   placeholder={isFa ? 'نام نمایشی' : 'Display name'}
                 />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Input
                     inputSize="sm"
                     value={regFirstName}
@@ -437,7 +437,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, defaultTab 
                     placeholder={isFa ? 'نام خانوادگی' : 'Last name'}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Input
                     inputSize="sm"
                     type="email"
@@ -691,7 +691,7 @@ export const WorkspaceOnboarding: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-4 pt-safe pb-safe">
       <Card variant="elevated" padding="lg" className="w-full max-w-lg space-y-6">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-2">

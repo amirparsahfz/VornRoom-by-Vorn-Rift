@@ -1,11 +1,15 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileText,
   Hand,
   KeyRound,
   LayoutGrid,
   Lock,
+  Maximize2,
+  Minimize2,
   Mic,
   MicOff,
   PenTool,
@@ -285,8 +289,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
 
   const [customizeLayoutMode, setCustomizeLayoutMode] = useState(false);
   const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
+  const [stageFullscreen, setStageFullscreen] = useState(false);
   const workspaceRowRef = useRef<HTMLDivElement | null>(null);
   const [workspaceWidthPx, setWorkspaceWidthPx] = useState(1280);
+  const [workspaceHeightPx, setWorkspaceHeightPx] = useState(720);
 
   useEffect(() => {
     const loaded = loadPersonalLayoutConfig(layoutScopeKey);
@@ -882,6 +888,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     const measure = () => {
       const rect = host.getBoundingClientRect();
       if (rect.width > 0) setWorkspaceWidthPx(rect.width);
+      if (rect.height > 0) setWorkspaceHeightPx(rect.height);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -2993,6 +3000,22 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const joinedParticipants = useMemo(() => participants.filter((p) => p.status === 'joined'), [participants]);
   const waitingParticipants = useMemo(() => participants.filter((p) => p.status === 'waiting'), [participants]);
   const raisedHands = useMemo(() => joinedParticipants.filter((p) => p.handRaised), [joinedParticipants]);
+  const myBreakoutForMemo = breakouts.find((b) => b.id === me?.breakoutRoomId);
+  const stageCapParticipants = useMemo(
+    () =>
+      myBreakoutForMemo
+        ? joinedParticipants.filter((p) => p.breakoutRoomId === myBreakoutForMemo.id)
+        : joinedParticipants.filter((p) => !p.breakoutRoomId),
+    [joinedParticipants, myBreakoutForMemo],
+  );
+  const orderedSpeakerParticipants = useMemo(() => {
+    if (stageCapParticipants.length <= 1) return stageCapParticipants;
+    const activeSpeaker =
+      (speakingKey ? stageCapParticipants.find((p) => p.participantKey === speakingKey) : undefined) ||
+      stageCapParticipants.find((p) => p.role === 'host') ||
+      stageCapParticipants[0];
+    return [activeSpeaker, ...stageCapParticipants.filter((p) => p.id !== activeSpeaker.id)];
+  }, [stageCapParticipants, speakingKey]);
 
   // Early Lobby / Error Gates
   if (infoLoading) {
@@ -3129,11 +3152,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   }
 
   const canDrawWhiteboard = Boolean(isHostOrMod || me?.canDrawWhiteboard);
-  const myBreakout = breakouts.find((b) => b.id === me?.breakoutRoomId);
-  const stageCapParticipants = myBreakout
-    ? joinedParticipants.filter((p) => p.breakoutRoomId === myBreakout.id)
-    : joinedParticipants.filter((p) => !p.breakoutRoomId);
+  const myBreakout = myBreakoutForMemo;
   stageContextRef.current = { stageTab, tileCount: stageCapParticipants.length };
+
+  const isMobileViewport = workspaceWidthPx < 768;
+  const isTabletViewport = workspaceWidthPx >= 768 && workspaceWidthPx < 1024;
+  const isTabletLandscape = isTabletViewport && workspaceWidthPx > workspaceHeightPx;
 
   const gridCounts = computeAdaptiveGrid(
     cameraBoxSize.width,
@@ -3146,11 +3170,12 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
   const speakerStripCols = Math.ceil(speakerStripCount / speakerStripRows);
 
   const showParticipantStripOnStage =
+    !stageFullscreen &&
     stageTab !== 'video' &&
     !personalLayout.hiddenZones.strip &&
     stageCapParticipants.length > 0;
-  const stripBesideStage = showParticipantStripOnStage && personalLayout.stripPlacement === 'side';
-  const sidePanelVisible = Boolean(sidePanel) && !(workspaceWidthPx >= 640 && personalLayout.hiddenZones.panel);
+  const stripBesideStage = showParticipantStripOnStage && personalLayout.stripPlacement === 'side' && !isMobileViewport;
+  const sidePanelVisible = Boolean(sidePanel) && !(workspaceWidthPx >= 768 && personalLayout.hiddenZones.panel);
   const clampedWorkspace = clampWorkspaceWidths(
     workspaceWidthPx,
     personalLayout.sidePanelWidthPx,
@@ -3213,7 +3238,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
     window.addEventListener('pointerup', onUp);
   };
 
-  const renderTile = (p: RoomParticipant, compact = false) => {
+  const renderTile = (p: RoomParticipant, compact = false, showExpand = false) => {
     const isMe = p.id === me?.id;
     const remoteStream = remoteStreams[p.participantKey];
 
@@ -3234,52 +3259,60 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         diagnosticsActive={showDiagnostics && canViewDiagnostics}
         localVideoRef={localVideoRef}
         onVideoTelemetry={handleVideoTelemetryUpdate}
+        showExpandToggle={showExpand}
+        isExpanded={stageFullscreen}
+        onToggleExpand={showExpand ? () => setStageFullscreen((v) => !v) : undefined}
       />
     );
   };
 
   return (
     <div className="vorn-meeting-shell relative h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden">
-      {/* Minimal Calm Room Top Bar */}
-      <RoomTopBar
-        locale={locale}
-        theme={theme}
-        onToggleLocale={() => setLocale(locale === 'fa' ? 'en' : 'fa')}
-        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-        session={session}
-        sessionId={sessionId}
-        orgMeta={orgMeta}
-        roomInfo={roomInfo}
-        isHost={me?.role === 'host'}
-        joinedCount={joinedParticipants.length}
-        activeRecording={activeRecording}
-        copiedInvite={copiedInvite}
-        onCopyInvite={() => {
-          navigator.clipboard.writeText(`${window.location.origin}/room/${sessionId}`);
-          setCopiedInvite(true);
-          setTimeout(() => setCopiedInvite(false), 1800);
-        }}
-        e2eeKey={e2eeKey}
-        onOpenSecurity={() => setSecurityModalOpen(true)}
-        canViewDiagnostics={canViewDiagnostics}
-        wsStatus={wsStatus}
-        showDiagnostics={showDiagnostics}
-        onToggleDiagnostics={() => {
-          const next = !showDiagnostics;
-          if (next) void getRtcEngine().collectDiagnostics();
-          setShowDiagnostics(next);
-        }}
-        onOpenDeviceSettings={() => setShowDeviceSettings(true)}
-        customizeLayoutOpen={customizeLayoutMode}
-        onToggleCustomizeLayout={() => setCustomizeLayoutMode((v) => !v)}
-        onOpenLayoutModal={() => setLayoutEditorOpen(true)}
-        onSwitchHybridMode={(mode) => void handleModerate('switch_mode', undefined, { mode })}
-        onRequestEndSession={() => setConfirmEndModal(true)}
-        stageTab={stageTab}
-        onSelectStageTab={setStageTab}
-        activeFilePreview={activeFilePreview}
-        activePresentationAsset={activePresentationAsset}
-      />
+      {/* Minimal Calm Room Top Bar (hidden when stage fullscreen is active) */}
+      {!stageFullscreen && (
+        <RoomTopBar
+          locale={locale}
+          theme={theme}
+          onToggleLocale={() => setLocale(locale === 'fa' ? 'en' : 'fa')}
+          onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          session={session}
+          sessionId={sessionId}
+          orgMeta={orgMeta}
+          roomInfo={roomInfo}
+          isHost={me?.role === 'host'}
+          joinedCount={joinedParticipants.length}
+          activeRecording={activeRecording}
+          copiedInvite={copiedInvite}
+          onCopyInvite={() => {
+            navigator.clipboard.writeText(`${window.location.origin}/room/${sessionId}`);
+            setCopiedInvite(true);
+            setTimeout(() => setCopiedInvite(false), 1800);
+          }}
+          e2eeKey={e2eeKey}
+          onOpenSecurity={() => setSecurityModalOpen(true)}
+          canViewDiagnostics={canViewDiagnostics}
+          wsStatus={wsStatus}
+          showDiagnostics={showDiagnostics}
+          onToggleDiagnostics={() => {
+            const next = !showDiagnostics;
+            if (next) void getRtcEngine().collectDiagnostics();
+            setShowDiagnostics(next);
+          }}
+          onOpenDeviceSettings={() => setShowDeviceSettings(true)}
+          onOpenParticipants={() => setSidePanel((cur) => (cur === 'participants' ? null : 'participants'))}
+          customizeLayoutOpen={customizeLayoutMode}
+          onToggleCustomizeLayout={() => setCustomizeLayoutMode((v) => !v)}
+          onOpenLayoutModal={() => setLayoutEditorOpen(true)}
+          stageFullscreen={stageFullscreen}
+          onToggleStageFullscreen={() => setStageFullscreen((v) => !v)}
+          onSwitchHybridMode={(mode) => void handleModerate('switch_mode', undefined, { mode })}
+          onRequestEndSession={() => setConfirmEndModal(true)}
+          stageTab={stageTab}
+          onSelectStageTab={setStageTab}
+          activeFilePreview={activeFilePreview}
+          activePresentationAsset={activePresentationAsset}
+        />
+      )}
 
       {/* Quiet Customize-Layout Bar (shown only when Customize Mode is toggled on) */}
       {customizeLayoutMode && (
@@ -3424,61 +3457,87 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             showParticipantStripOnStage && personalLayout.stripPlacement === 'bottom' ? 'flex-col' : 'flex-row'
           }`}
         >
-          <section className="flex-1 min-w-0 min-h-0 flex flex-col p-2 sm:p-3.5 gap-2 overflow-hidden">
-            {/* Subtle Stage Controls (Mobile Stage Tabs + Video Layout Switcher) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 md:hidden">
-              <div className="inline-flex items-center gap-1 p-0.5 rounded-[10px] bg-[var(--meeting-surface)] border border-[var(--meeting-border)] overflow-x-auto max-w-full">
-                <button
-                  type="button"
-                  onClick={() => setStageTab('video')}
-                  aria-pressed={stageTab === 'video'}
-                  className={`h-8 px-2.5 rounded-[8px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                    stageTab === 'video' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>{isFa ? 'ویدیو' : 'Stage'}</span>
-                </button>
-                {session?.enabledTools?.['whiteboard'] !== false && (
+          <section className="flex-1 min-w-0 min-h-0 flex flex-col p-2 sm:p-3 gap-2 overflow-hidden">
+            {/* Compact Mobile Stage Switcher (only shown when board/file exist or on video switcher) */}
+            {!stageFullscreen && (session?.enabledTools?.['whiteboard'] !== false || activeFilePreview || activePresentationAsset) && (
+              <div className="flex items-center justify-between gap-2 shrink-0 md:hidden">
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-[11px] bg-[var(--meeting-surface)] border border-[var(--meeting-border)] overflow-x-auto max-w-full fv-palette-scroll-hide">
                   <button
                     type="button"
-                    onClick={() => setStageTab('whiteboard')}
-                    aria-pressed={stageTab === 'whiteboard'}
-                    className={`h-8 px-2.5 rounded-[8px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                      stageTab === 'whiteboard' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
+                    onClick={() => setStageTab('video')}
+                    aria-pressed={stageTab === 'video'}
+                    className={`min-h-[38px] px-2.5 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                      stageTab === 'video' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
                     }`}
                   >
-                    <PenTool className="w-3.5 h-3.5" />
-                    <span>{isFa ? 'تخته' : 'Board'}</span>
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <span>{isFa ? 'ویدیو' : 'Stage'}</span>
                   </button>
-                )}
-                {(activeFilePreview || activePresentationAsset) && (
-                  <button
-                    type="button"
-                    onClick={() => setStageTab('file')}
-                    aria-pressed={stageTab === 'file'}
-                    className={`h-8 px-2.5 rounded-[8px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                      stageTab === 'file' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
-                    }`}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span className="truncate max-w-[110px]">
-                      {activeFilePreview?.asset.filename || activePresentationAsset?.filename}
-                    </span>
-                  </button>
+                  {session?.enabledTools?.['whiteboard'] !== false && (
+                    <button
+                      type="button"
+                      onClick={() => setStageTab('whiteboard')}
+                      aria-pressed={stageTab === 'whiteboard'}
+                      className={`min-h-[38px] px-2.5 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                        stageTab === 'whiteboard' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
+                      }`}
+                    >
+                      <PenTool className="w-3.5 h-3.5" />
+                      <span>{isFa ? 'تخته' : 'Board'}</span>
+                    </button>
+                  )}
+                  {(activeFilePreview || activePresentationAsset) && (
+                    <button
+                      type="button"
+                      onClick={() => setStageTab('file')}
+                      aria-pressed={stageTab === 'file'}
+                      className={`min-h-[38px] px-2.5 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                        stageTab === 'file' ? 'bg-[var(--vornroom-plum)] text-white' : 'text-[var(--meeting-muted)]'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span className="truncate max-w-[105px]">
+                        {activeFilePreview?.asset.filename || activePresentationAsset?.filename}
+                      </span>
+                    </button>
+                  )}
+                </div>
+                {stageTab === 'video' && (
+                  <Button variant="secondary" size="xs" className="min-h-[38px]" onClick={() => setLayoutMode(layoutMode === 'grid' ? 'speaker' : 'grid')}>
+                    {layoutMode === 'grid' ? (isFa ? 'سخنران' : 'Speaker') : isFa ? 'شبکه‌ای' : 'Grid'}
+                  </Button>
                 )}
               </div>
-              {stageTab === 'video' && (
-                <Button variant="secondary" size="xs" onClick={() => setLayoutMode(layoutMode === 'grid' ? 'speaker' : 'grid')}>
-                  {layoutMode === 'grid' ? (isFa ? 'سخنران' : 'Speaker') : isFa ? 'شبکه‌ای' : 'Grid'}
-                </Button>
-              )}
-            </div>
+            )}
 
-            {stageTab === 'video' && (
+            {stageFullscreen && (
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <span className="text-xs font-medium text-[var(--meeting-muted)] truncate">{session?.title}</span>
+                <button
+                  type="button"
+                  onClick={() => setStageFullscreen(false)}
+                  aria-label={isFa ? 'خروج از تمام‌صفحه' : 'Exit fullscreen stage'}
+                  className="min-h-[40px] px-3 rounded-[10px] bg-[var(--meeting-surface-elevated)] border border-[var(--meeting-border-strong)] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>{isFa ? 'خروج از تمام‌صفحه' : 'Exit Full Stage'}</span>
+                </button>
+              </div>
+            )}
+
+            {!stageFullscreen && stageTab === 'video' && (
               <div className="hidden md:flex items-center justify-end gap-2 shrink-0">
                 <Button variant="secondary" size="xs" onClick={() => setLayoutMode(layoutMode === 'grid' ? 'speaker' : 'grid')}>
                   {layoutMode === 'grid' ? (isFa ? 'نمای سخنران' : 'Speaker View') : isFa ? 'نمای شبکه‌ای' : 'Grid View'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  iconOnly
+                  aria-label={isFa ? 'بزرگ‌نمایی صحنه' : 'Expand stage'}
+                  onClick={() => setStageFullscreen(true)}
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
                 </Button>
               </div>
             )}
@@ -3636,6 +3695,8 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                                 documentAssetId: activePresentationAsset.id,
                               })
                             }
+                            isFullscreen={stageFullscreen}
+                            onToggleFullscreen={() => setStageFullscreen((v) => !v)}
                           />
                         </Suspense>
                       ) : (
@@ -3649,9 +3710,9 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
               )}
 
               {stageTab === 'video' && (
-                <div className={`h-full min-h-0 flex gap-2.5 overflow-hidden ${screenSharing ? 'flex-col lg:flex-row' : 'flex-col'}`}>
+                <div className={`h-full min-h-0 flex gap-2 overflow-hidden ${screenSharing ? 'flex-col lg:flex-row' : 'flex-col'}`}>
                   {screenSharing && (
-                    <div className="relative flex-[2.2] min-h-0 min-w-0 rounded-[14px] overflow-hidden bg-[#17151D] border border-white/15 flex items-center justify-center">
+                    <div className="relative flex-[2.2] min-h-0 min-w-0 rounded-[16px] overflow-hidden bg-[var(--meeting-surface-card)] border border-white/15 flex items-center justify-center">
                       <video
                         ref={(el) => {
                           screenVideoRef.current = el;
@@ -3664,51 +3725,132 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                         muted
                         className="w-full h-full object-contain"
                       />
-                      <div className="absolute top-3 start-3 px-2.5 py-1 rounded-[8px] bg-[var(--vornroom-plum)] text-white text-xs font-semibold">
+                      <div className="absolute top-3 start-3 px-2.5 py-1 rounded-[9px] bg-[var(--vornroom-plum)] text-white text-xs font-semibold">
                         {isFa ? 'در حال اشتراک صفحه' : 'Sharing screen'}
                       </div>
                     </div>
                   )}
 
-                  <div
-                    ref={cameraGridHostRef}
-                    className="flex-1 min-h-0 min-w-0 overflow-hidden grid gap-2"
-                    style={
-                      layoutMode === 'speaker' && stageCapParticipants.length > 1
-                        ? {
-                            gridTemplateColumns: '1fr',
-                            gridTemplateRows: 'minmax(0, 3fr) minmax(0, 1fr)',
-                          }
-                        : {
-                            gridTemplateColumns: `repeat(${gridCounts.cols}, minmax(0, 1fr))`,
-                            gridTemplateRows: `repeat(${gridCounts.rows}, minmax(0, 1fr))`,
-                          }
-                    }
-                  >
-                    {layoutMode === 'speaker' && stageCapParticipants.length > 1 ? (
-                      <>
-                        {renderTile(stageCapParticipants[0], false)}
-                        <div
-                          className="min-h-0 min-w-0 grid gap-2 overflow-hidden"
-                          style={{
-                            gridTemplateColumns: `repeat(${speakerStripCols}, minmax(0, 1fr))`,
-                            gridTemplateRows: `repeat(${speakerStripRows}, minmax(0, 1fr))`,
-                          }}
-                        >
-                          {stageCapParticipants.slice(1).map((p) => renderTile(p, true))}
+                  {isMobileViewport && layoutMode === 'speaker' && orderedSpeakerParticipants.length > 0 ? (
+                    <div ref={cameraGridHostRef} className="flex-1 min-h-0 min-w-0 flex flex-col gap-2 overflow-hidden">
+                      <div className="flex-1 min-h-0 min-w-0">
+                        {renderTile(orderedSpeakerParticipants[0], false, true)}
+                      </div>
+                      {!stageFullscreen && orderedSpeakerParticipants.length > 1 && (
+                        orderedSpeakerParticipants.length <= 3 ? (
+                          <div
+                            className={`h-[126px] xs:h-[138px] shrink-0 grid gap-2 overflow-hidden ${
+                              orderedSpeakerParticipants.length === 2 ? 'grid-cols-1' : 'grid-cols-2'
+                            }`}
+                          >
+                            {orderedSpeakerParticipants.slice(1).map((p) => renderTile(p, true))}
+                          </div>
+                        ) : (
+                          <div className="h-[122px] shrink-0 flex gap-2 overflow-x-auto snap-x fv-palette-scroll-hide">
+                            {orderedSpeakerParticipants.slice(1).map((p) => (
+                              <div key={p.id} className="w-[44%] min-w-[138px] h-full shrink-0 snap-start">
+                                {renderTile(p, true)}
+                              </div>
+                            ))}
+                          </div>
+                        )
+                      )}
+                    </div>
+                  ) : isTabletLandscape && layoutMode === 'speaker' && orderedSpeakerParticipants.length > 1 ? (
+                    <div
+                      ref={cameraGridHostRef}
+                      className="flex-1 min-h-0 min-w-0 grid gap-2.5 overflow-hidden"
+                      style={{
+                        gridTemplateColumns: stageFullscreen ? '1fr' : 'minmax(0, 1fr) 232px',
+                        gridTemplateRows: '1fr',
+                      }}
+                    >
+                      <div className="min-h-0 min-w-0 h-full">
+                        {renderTile(orderedSpeakerParticipants[0], false, true)}
+                      </div>
+                      {!stageFullscreen && (
+                        <div className="min-h-0 min-w-0 flex flex-col gap-2.5 overflow-y-auto fv-palette-scroll-hide">
+                          {orderedSpeakerParticipants.slice(1).map((p) => (
+                            <div key={p.id} className="h-36 shrink-0">
+                              {renderTile(p, true)}
+                            </div>
+                          ))}
                         </div>
-                      </>
-                    ) : (
-                      stageCapParticipants.map((p) => renderTile(p, compactTile))
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      ref={cameraGridHostRef}
+                      className="flex-1 min-h-0 min-w-0 overflow-hidden grid gap-2"
+                      style={
+                        layoutMode === 'speaker' && orderedSpeakerParticipants.length > 1 && !stageFullscreen
+                          ? {
+                              gridTemplateColumns: '1fr',
+                              gridTemplateRows: 'minmax(0, 3fr) minmax(0, 1fr)',
+                            }
+                          : stageFullscreen && layoutMode === 'speaker' && orderedSpeakerParticipants.length > 0
+                            ? {
+                                gridTemplateColumns: '1fr',
+                                gridTemplateRows: '1fr',
+                              }
+                            : {
+                                gridTemplateColumns: `repeat(${gridCounts.cols}, minmax(0, 1fr))`,
+                                gridTemplateRows: `repeat(${gridCounts.rows}, minmax(0, 1fr))`,
+                              }
+                      }
+                    >
+                      {stageFullscreen && layoutMode === 'speaker' && orderedSpeakerParticipants.length > 0 ? (
+                        renderTile(orderedSpeakerParticipants[0], false, true)
+                      ) : layoutMode === 'speaker' && orderedSpeakerParticipants.length > 1 ? (
+                        <>
+                          {renderTile(orderedSpeakerParticipants[0], false, true)}
+                          <div
+                            className="min-h-0 min-w-0 grid gap-2 overflow-hidden"
+                            style={{
+                              gridTemplateColumns: `repeat(${speakerStripCols}, minmax(0, 1fr))`,
+                              gridTemplateRows: `repeat(${speakerStripRows}, minmax(0, 1fr))`,
+                            }}
+                          >
+                            {orderedSpeakerParticipants.slice(1).map((p) => renderTile(p, true))}
+                          </div>
+                        </>
+                      ) : (
+                        stageCapParticipants.map((p) => renderTile(p, compactTile))
+                      )}
+                    </div>
+                  )}
+
+                  {/* Mobile quick chevron toggle between Spotlight & Grid matching showcase */}
+                  {isMobileViewport && !stageFullscreen && orderedSpeakerParticipants.length > 1 && (
+                    <div className="flex justify-center shrink-0 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setLayoutMode(layoutMode === 'grid' ? 'speaker' : 'grid')}
+                        aria-label={layoutMode === 'grid' ? (isFa ? 'نمای سخنران' : 'Switch to speaker view') : isFa ? 'نمای شبکه‌ای' : 'Expand grid view'}
+                        className="h-7 px-5 rounded-full bg-[var(--meeting-surface-elevated)]/90 border border-[var(--meeting-border)] text-[var(--meeting-muted)] hover:text-white inline-flex items-center justify-center cursor-pointer"
+                      >
+                        {layoutMode === 'grid' ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           </section>
 
-          {/* Participant Strip Below Whiteboard / PDF Stage (Local Workspace Preference) */}
-          {showParticipantStripOnStage && personalLayout.stripPlacement === 'bottom' && (
+          {/* Mobile Participant Horizontal Snap Strip below Whiteboard / PDF */}
+          {showParticipantStripOnStage && isMobileViewport && (
+            <div className="md:hidden flex flex-row border-t w-full items-stretch shrink-0 border-[var(--meeting-border)] bg-[var(--meeting-surface)]/85 px-2 py-1.5 gap-2 overflow-x-auto snap-x fv-palette-scroll-hide h-[106px]">
+              {stageCapParticipants.slice(0, 6).map((p) => (
+                <div key={p.id} className="w-36 h-full shrink-0 snap-start">
+                  {renderTile(p, true)}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Participant Strip Below Whiteboard / PDF Stage on Tablet/Desktop */}
+          {showParticipantStripOnStage && !isMobileViewport && personalLayout.stripPlacement === 'bottom' && (
             <>
               {customizeLayoutMode && (
                 <div
@@ -3719,7 +3861,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                 />
               )}
               <div
-                className="hidden sm:flex flex-row border-t w-full items-stretch shrink-0 border-[var(--meeting-border)] bg-[var(--meeting-surface)]/75 p-2 gap-2 overflow-auto fv-palette-scroll"
+                className="hidden md:flex flex-row border-t w-full items-stretch shrink-0 border-[var(--meeting-border)] bg-[var(--meeting-surface)]/80 p-2 gap-2 overflow-auto fv-palette-scroll"
                 style={{ height: `${Math.max(128, Math.min(220, personalLayout.stripSizePx))}px` }}
               >
                 {stageCapParticipants.slice(0, 6).map((p) => (
@@ -3732,7 +3874,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           )}
         </div>
 
-        {/* Participant Strip Beside Stage (Independently Orderable in Local Workspace) */}
+        {/* Participant Strip Beside Stage (Independently Orderable in Local Workspace — Tablet Landscape & Desktop) */}
         {stripBesideStage && (
           <>
             {customizeLayoutMode && (
@@ -3749,10 +3891,10 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
                 order: zoneOrderMap.strip * 10,
                 width: `${clampedWorkspace.stripSideWidth}px`,
               }}
-              className="hidden sm:flex flex-col shrink-0 border-x border-[var(--meeting-border)] bg-[var(--meeting-surface)]/75 p-2 gap-2 overflow-auto fv-palette-scroll h-full"
+              className="hidden md:flex flex-col shrink-0 border-x border-[var(--meeting-border)] bg-[var(--meeting-surface)]/80 p-2 gap-2 overflow-auto fv-palette-scroll h-full"
             >
               {stageCapParticipants.slice(0, 6).map((p) => (
-                <div key={p.id} className="h-32 w-full shrink-0">
+                <div key={p.id} className="h-36 w-full shrink-0">
                   {renderTile(p, true)}
                 </div>
               ))}
@@ -3760,14 +3902,14 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
           </>
         )}
 
-        {/* Desktop Resize Divider for Side Panel when Customize Layout Mode is active */}
+        {/* Desktop/Tablet Resize Divider for Side Panel when Customize Layout Mode is active */}
         {sidePanel && customizeLayoutMode && (
           <div
             role="separator"
             style={{ order: zoneOrderMap.panel * 10 + (zoneOrderMap.panel < zoneOrderMap.stage ? 1 : -1) }}
             aria-label={isFa ? 'تغییر اندازه پنل کناری' : 'Resize side panel'}
             onPointerDown={handleStartResizeSidePanel}
-            className="hidden sm:block vorn-resize-handle shrink-0"
+            className="hidden md:block vorn-resize-handle shrink-0"
           />
         )}
 
@@ -3898,7 +4040,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
             onRunAiAnalysis={handleRunAiAnalysis}
             style={{
               order: zoneOrderMap.panel * 10,
-              ...(workspaceWidthPx >= 640 ? { width: `${clampedWorkspace.panelWidth}px` } : {}),
+              ...(workspaceWidthPx >= 768 ? { width: `${clampedWorkspace.panelWidth}px` } : {}),
             }}
           />
         )}
@@ -3921,6 +4063,7 @@ export const LiveRoom: React.FC<LiveRoomProps> = ({ sessionId, onOpenAuth }) => 
         joinedCount={joinedParticipants.length}
         hasActivePresentation={Boolean(activeFilePreview || activePresentationAsset)}
         panelOrder={personalLayout.mobilePanelOrder}
+        customizeLayoutOpen={customizeLayoutMode}
         onToggleMic={() => void toggleMic()}
         onToggleCam={() => void toggleCam()}
         onToggleScreenShare={() => void toggleScreenShare()}

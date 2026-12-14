@@ -190,7 +190,7 @@ export const HelpPage: React.FC = () => {
             <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--vr-muted)]">
               {isFa ? 'دسته‌ها' : 'Categories'}
             </div>
-            <div className="flex flex-wrap lg:flex-col gap-1">
+            <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 fv-palette-scroll">
               {helpCategories.map((cat) => {
                 const sample = HELP_ARTICLES.find((a) => a.categoryEn === cat);
                 const label = cat === 'all' ? (isFa ? 'همه' : 'All') : isFa ? sample?.categoryFa : cat;
@@ -203,7 +203,7 @@ export const HelpPage: React.FC = () => {
                     type="button"
                     onClick={() => setHelpCategory(cat)}
                     aria-pressed={active}
-                    className={`lg:w-full h-9 px-2.5 rounded-[var(--vr-radius-sm)] flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${
+                    className={`lg:w-full min-h-[42px] sm:min-h-0 h-10 sm:h-9 px-3 sm:px-2.5 rounded-[var(--vr-radius-sm)] flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors shrink-0 ${
                       active
                         ? 'bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] dark:text-[var(--vr-peach)] font-semibold'
                         : 'text-[var(--vr-muted)] hover:bg-[var(--vr-surface-subtle)] hover:text-[var(--vr-ink)]'
@@ -287,7 +287,7 @@ export const HelpPage: React.FC = () => {
                           <div className="inline-flex gap-1.5">
                             <Button
                               variant="secondary"
-                              size="xs"
+                              size="sm"
                               onClick={() => void sendHelpFeedback(art.id, true)}
                               leftIcon={<ThumbsUp className="w-3.5 h-3.5" />}
                             >
@@ -295,7 +295,7 @@ export const HelpPage: React.FC = () => {
                             </Button>
                             <Button
                               variant="secondary"
-                              size="xs"
+                              size="sm"
                               onClick={() => void sendHelpFeedback(art.id, false)}
                               leftIcon={<ThumbsDown className="w-3.5 h-3.5" />}
                             >

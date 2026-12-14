@@ -8,6 +8,7 @@ import {
   Hand,
   Lock,
   Maximize2,
+  Minimize2,
   MoveHorizontal,
   Radio,
   RotateCcw,
@@ -74,6 +75,8 @@ interface PdfPresentationProps {
   onEmitOp: (op: Omit<WhiteboardOp, 'seq'>) => void;
   onEmitDraft: (pageIndex: number, objectId: string, shape: BoardShape | null) => void;
   onEmitLaser: (pageIndex: number, x: number, y: number, active: boolean) => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 export const PdfPresentation: React.FC<PdfPresentationProps> = ({
@@ -97,6 +100,8 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
   onEmitOp,
   onEmitDraft,
   onEmitLaser,
+  isFullscreen = false,
+  onToggleFullscreen,
 }) => {
   const isFa = locale === 'fa';
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -527,22 +532,23 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
   return (
     <div className="h-full min-h-0 w-full flex flex-col gap-2">
       {/* Document Viewing Mode, Page & Zoom Toolbar */}
-      <div className="vr-card px-2.5 py-2 flex flex-col gap-2 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="vr-card px-2 sm:px-2.5 py-1.5 sm:py-2 flex flex-col gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
           {/* View Mode Controls & Live Status */}
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto fv-palette-scroll-hide max-w-full">
             {isPresenter ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--vr-radius-md)] bg-[var(--vr-success-soft)] text-[var(--vr-success)] text-xs font-semibold">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--vr-radius-md)] bg-[var(--vr-success-soft)] text-[var(--vr-success)] text-[11px] sm:text-xs font-semibold whitespace-nowrap">
                   <Radio className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isFa ? 'در حال ارائه — نمای شما برای کلاس همگام است' : 'Presenting Live — View synced to room'}</span>
+                  <span className="sm:hidden">{isFa ? 'ارائه زنده' : 'Presenting Live'}</span>
+                  <span className="hidden sm:inline">{isFa ? 'در حال ارائه — نمای شما برای کلاس همگام است' : 'Presenting Live — View synced to room'}</span>
                 </div>
                 {allowIndependentSwitch && (
                   <button
                     type="button"
                     aria-pressed={false}
                     onClick={() => onChangeViewMode('independent')}
-                    className="h-7 px-2.5 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap bg-[var(--vr-surface-subtle)] border border-[var(--vr-border)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface)]"
+                    className="min-h-[40px] sm:min-h-0 sm:h-7 px-2.5 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap bg-[var(--vr-surface-subtle)] border border-[var(--vr-border)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface)]"
                   >
                     <Eye className="w-3.5 h-3.5 shrink-0" />
                     <span>{isFa ? 'نمای مستقل' : 'Independent View'}</span>
@@ -554,13 +560,13 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                 <div
                   role="group"
                   aria-label={isFa ? 'حالت نمایش سند' : 'Document viewing mode'}
-                  className="inline-flex items-center p-0.5 rounded-[var(--vr-radius-md)] bg-[var(--vr-surface-subtle)] border border-[var(--vr-border)]"
+                  className="inline-flex items-center p-0.5 rounded-[var(--vr-radius-md)] bg-[var(--vr-surface-subtle)] border border-[var(--vr-border)] shrink-0"
                 >
                   <button
                     type="button"
                     aria-pressed={isFollowing}
                     onClick={() => (isFollowing ? undefined : handleReturnClick())}
-                    className={`h-7 px-2.5 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`min-h-[38px] sm:min-h-0 sm:h-7 px-2.5 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                       isFollowing
                         ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)] shadow-[var(--vr-shadow-xs)]'
                         : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface)]'
@@ -573,7 +579,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                     type="button"
                     aria-pressed={isIndependent}
                     onClick={() => onChangeViewMode('independent')}
-                    className={`h-7 px-2.5 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`min-h-[38px] sm:min-h-0 sm:h-7 px-2.5 rounded-[var(--vr-radius-sm)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
                       isIndependent
                         ? 'bg-[var(--vr-warm)] text-white shadow-[var(--vr-shadow-xs)]'
                         : 'text-[var(--vr-ink)] hover:bg-[var(--vr-surface)]'
@@ -587,7 +593,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                 {isFollowing ? (
                   <span
                     data-testid="pdf-view-status"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--vr-radius-sm)] bg-[var(--vr-success-soft)] text-[var(--vr-success)] text-[11px] font-semibold"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--vr-radius-sm)] bg-[var(--vr-success-soft)] text-[var(--vr-success)] text-[11px] font-semibold whitespace-nowrap shrink-0"
                   >
                     <Lock className="w-3 h-3 shrink-0" />
                     <span>{isFa ? 'در حال دنبال کردن مدرس' : 'Following Presenter'}</span>
@@ -596,7 +602,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                   <button
                     type="button"
                     onClick={handleReturnClick}
-                    className="h-8 px-3 rounded-[var(--vr-radius-md)] bg-[var(--vr-primary)] hover:bg-[var(--vr-primary-hover)] text-[var(--vr-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-[var(--vr-shadow-xs)] whitespace-nowrap transition-colors"
+                    className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 rounded-[var(--vr-radius-md)] bg-[var(--vr-primary)] hover:bg-[var(--vr-primary-hover)] text-[var(--vr-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-[var(--vr-shadow-xs)] whitespace-nowrap transition-colors shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                     <span>{isFa ? 'بازگشت به نمای مدرس' : 'Return to Presenter'}</span>
@@ -612,10 +618,10 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
           </div>
 
           {/* Page Navigation & Zoom / Fit Controls */}
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto fv-palette-scroll-hide max-w-full">
             {/* Page Controls */}
             <div
-              className="flex items-center gap-1 bg-[var(--vr-surface-subtle)] px-1.5 py-1 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)]"
+              className="flex items-center gap-1 bg-[var(--vr-surface-subtle)] px-1 py-0.5 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] shrink-0"
               title={
                 isFollowing
                   ? isFa
@@ -629,7 +635,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                 disabled={!canControlView || safePageIndex <= 0}
                 onClick={() => applyViewUpdate({ pageIndex: safePageIndex - 1, viewportX: 0, viewportY: 0 }, true)}
                 aria-label={isFa ? 'صفحه قبل' : 'Previous page'}
-                className="h-7 w-7 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
                 {isFa ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
               </button>
@@ -654,7 +660,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                   }
                 }}
                 aria-label={isFa ? 'شماره صفحه' : 'Page number'}
-                className="w-12 h-7 text-center rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] text-xs font-mono-tabular disabled:opacity-60"
+                className="w-11 sm:w-12 h-8 sm:h-7 text-center rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] text-xs font-mono-tabular disabled:opacity-60"
               />
               <span className="text-[11px] text-[var(--vr-muted)] tabular-nums px-0.5">
                 / {formatNumber(numPages || 1, locale)}
@@ -664,25 +670,25 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                 disabled={!canControlView || numPages <= 0 || safePageIndex >= numPages - 1}
                 onClick={() => applyViewUpdate({ pageIndex: safePageIndex + 1, viewportX: 0, viewportY: 0 }, true)}
                 aria-label={isFa ? 'صفحه بعد' : 'Next page'}
-                className="h-7 w-7 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
                 {isFa ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
               </button>
             </div>
 
             {/* Zoom Controls */}
-            <div className="flex items-center gap-1 bg-[var(--vr-surface-subtle)] px-1.5 py-1 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)]">
+            <div className="flex items-center gap-1 bg-[var(--vr-surface-subtle)] px-1 py-0.5 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] shrink-0">
               <button
                 type="button"
                 disabled={!canControlView || effectiveZoom <= MIN_ZOOM + 0.01}
                 onClick={() => handleZoomStep(-1)}
                 title={isFa ? 'کوچک‌نمایی' : 'Zoom out'}
                 aria-label={isFa ? 'کوچک‌نمایی' : 'Zoom out'}
-                className="h-7 w-7 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
-              <div className="inline-flex items-center rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] px-1 h-7">
+              <div className="inline-flex items-center rounded-[var(--vr-radius-sm)] border border-[var(--vr-border-strong)] bg-[var(--vr-surface)] px-1 h-8 sm:h-7">
                 <input
                   type="text"
                   inputMode="numeric"
@@ -697,7 +703,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                     }
                   }}
                   aria-label={isFa ? 'درصد بزرگ‌نمایی' : 'Zoom percentage'}
-                  className="w-10 text-center bg-transparent text-[var(--vr-ink)] text-xs font-mono-tabular outline-none disabled:opacity-60"
+                  className="w-9 sm:w-10 text-center bg-transparent text-[var(--vr-ink)] text-xs font-mono-tabular outline-none disabled:opacity-60"
                 />
                 <span className="text-[11px] text-[var(--vr-muted)] select-none">%</span>
               </div>
@@ -707,7 +713,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                 onClick={() => handleZoomStep(1)}
                 title={isFa ? 'بزرگ‌نمایی' : 'Zoom in'}
                 aria-label={isFa ? 'بزرگ‌نمایی' : 'Zoom in'}
-                className="h-7 w-7 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 rounded-[var(--vr-radius-sm)] bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] inline-flex items-center justify-center disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
@@ -718,7 +724,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                 aria-pressed={activeView.fitMode === 'fit-width'}
                 onClick={() => applyViewUpdate({ fitMode: 'fit-width' }, true)}
                 title={isFa ? 'هم‌اندازه عرض' : 'Fit Width'}
-                className={`h-7 px-2 rounded-[var(--vr-radius-sm)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-0 sm:h-7 px-2 rounded-[var(--vr-radius-sm)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap ${
                   activeView.fitMode === 'fit-width'
                     ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)]'
                     : 'bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-elevated)]'
@@ -734,7 +740,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                 aria-pressed={activeView.fitMode === 'fit-page'}
                 onClick={() => applyViewUpdate({ fitMode: 'fit-page', viewportX: 0, viewportY: 0 }, true)}
                 title={isFa ? 'هم‌اندازه صفحه' : 'Fit Page'}
-                className={`h-7 px-2 rounded-[var(--vr-radius-sm)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-0 sm:h-7 px-2 rounded-[var(--vr-radius-sm)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap ${
                   activeView.fitMode === 'fit-page'
                     ? 'bg-[var(--vr-primary)] text-[var(--vr-primary-ink)]'
                     : 'bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-elevated)]'
@@ -750,7 +756,7 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
                   aria-pressed={panMode}
                   onClick={() => setPanMode((p) => !p)}
                   title={isFa ? 'ابزار جابجایی صفحه (یا Space)' : 'Pan / Hand tool (or hold Space)'}
-                  className={`h-7 px-2 rounded-[var(--vr-radius-sm)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[38px] sm:min-h-0 sm:h-7 px-2 rounded-[var(--vr-radius-sm)] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                     panMode
                       ? 'bg-[var(--vr-accent)] text-white'
                       : 'bg-[var(--vr-surface)] border border-[var(--vr-border)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-elevated)]'
@@ -824,6 +830,46 @@ export const PdfPresentation: React.FC<PdfPresentationProps> = ({
             backdropImageUrl={backdropUrl}
             backdropOpacity={1}
           />
+        )}
+
+        {/* Bottom Corner Compact Pager Pill + Stage Fullscreen Toggle (matches tablet showcase) */}
+        {!loading && pdfDocument && numPages > 0 && (
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-center justify-between gap-2">
+            <div className="pointer-events-auto inline-flex items-center gap-1 px-1.5 py-1 rounded-[12px] bg-[#0B0910]/82 border border-white/12 text-[#F5F1F8] shadow-md">
+              <button
+                type="button"
+                disabled={!canControlView || safePageIndex <= 0}
+                onClick={() => applyViewUpdate({ pageIndex: safePageIndex - 1, viewportX: 0, viewportY: 0 }, true)}
+                aria-label={isFa ? 'صفحه قبل' : 'Previous slide'}
+                className="h-8 w-8 rounded-[8px] inline-flex items-center justify-center hover:bg-white/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              >
+                {isFa ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+              </button>
+              <span className="px-1.5 text-xs font-mono-tabular font-medium">
+                {formatNumber(safePageIndex + 1, locale)} / {formatNumber(numPages, locale)}
+              </span>
+              <button
+                type="button"
+                disabled={!canControlView || safePageIndex >= numPages - 1}
+                onClick={() => applyViewUpdate({ pageIndex: safePageIndex + 1, viewportX: 0, viewportY: 0 }, true)}
+                aria-label={isFa ? 'صفحه بعد' : 'Next slide'}
+                className="h-8 w-8 rounded-[8px] inline-flex items-center justify-center hover:bg-white/10 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              >
+                {isFa ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                aria-label={isFullscreen ? (isFa ? 'خروج از تمام‌صفحه' : 'Exit fullscreen') : isFa ? 'تمام‌صفحه سند' : 'Fullscreen presentation'}
+                className="pointer-events-auto h-10 w-10 rounded-[12px] bg-[#0B0910]/82 border border-white/12 text-[#F5F1F8] inline-flex items-center justify-center hover:bg-white/15 shadow-md cursor-pointer"
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

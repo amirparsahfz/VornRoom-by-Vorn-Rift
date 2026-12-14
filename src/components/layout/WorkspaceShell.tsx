@@ -159,9 +159,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               type="button"
               onClick={() => setDrawerOpen(false)}
               aria-label={isFa ? 'بستن منو' : 'Close menu'}
-              className="h-8 w-8 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] text-[var(--vr-muted)] hover:text-[var(--vr-ink)] inline-flex items-center justify-center cursor-pointer"
+              className="h-11 w-11 sm:h-9 sm:w-9 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] text-[var(--vr-muted)] hover:text-[var(--vr-ink)] inline-flex items-center justify-center cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5 sm:w-4 sm:h-4" />
             </button>
           ) : (
             !isMini && (
@@ -196,7 +196,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         />
 
         {/* Fixed Footer */}
-        <div className={`border-t border-[var(--vr-border)] shrink-0 ${isMini ? 'p-2 space-y-1.5' : 'p-3 space-y-2.5'}`}>
+        <div className={`border-t border-[var(--vr-border)] shrink-0 ${isDrawer ? 'pb-safe' : ''} ${isMini ? 'p-2 space-y-1.5' : 'p-3 space-y-2.5'}`}>
           {isMini && (
             <button
               type="button"
@@ -215,7 +215,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                 type="button"
                 onClick={cycleTheme}
                 title={isFa ? 'تغییر پوسته' : 'Switch theme'}
-                className="h-8 px-2.5 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] text-[11px] font-medium text-[var(--vr-ink)] inline-flex items-center gap-1.5 cursor-pointer flex-1 justify-center"
+                className="min-h-[42px] sm:min-h-0 sm:h-8 px-2.5 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] text-[11px] font-medium text-[var(--vr-ink)] inline-flex items-center gap-1.5 cursor-pointer flex-1 justify-center"
               >
                 <ThemeIcon className="w-3.5 h-3.5 text-[var(--vr-accent)]" />
                 <span>{themeLabel}</span>
@@ -224,7 +224,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                 type="button"
                 onClick={() => setLocale(isFa ? 'en' : 'fa')}
                 title={isFa ? 'تغییر زبان' : 'Switch language'}
-                className="h-8 px-2.5 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] text-[11px] font-medium text-[var(--vr-ink)] inline-flex items-center gap-1.5 cursor-pointer flex-1 justify-center"
+                className="min-h-[42px] sm:min-h-0 sm:h-8 px-2.5 rounded-[var(--vr-radius-sm)] border border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] text-[11px] font-medium text-[var(--vr-ink)] inline-flex items-center gap-1.5 cursor-pointer flex-1 justify-center"
               >
                 <Globe className="w-3.5 h-3.5 text-[var(--vr-accent)]" />
                 <span>{isFa ? 'EN' : 'فا'}</span>
@@ -272,7 +272,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               onClick={() => void signOut()}
               aria-label={isFa ? 'خروج' : 'Sign out'}
               title={isFa ? 'خروج از حساب' : 'Sign out'}
-              className="h-8 w-8 rounded-[var(--vr-radius-md)] text-[var(--vr-muted)] hover:text-[var(--vr-danger)] hover:bg-[var(--vr-danger-soft)] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="h-10 w-10 sm:h-8 sm:w-8 rounded-[var(--vr-radius-md)] text-[var(--vr-muted)] hover:text-[var(--vr-danger)] hover:bg-[var(--vr-danger-soft)] inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -313,15 +313,15 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Compact Top Bar (Mobile/Tablet Menu + Active Breadcrumb + Global Actions) */}
-        <header className="sticky top-0 z-30 h-14 border-b border-[var(--vr-border)] bg-[var(--vr-surface)] px-3 sm:px-6 flex items-center justify-between gap-2 shrink-0">
+        <header className="sticky top-0 z-30 min-h-14 py-1.5 pt-safe border-b border-[var(--vr-border)] bg-[var(--vr-surface)] px-3 sm:px-6 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label={isFa ? 'باز کردن منو' : 'Open menu'}
-              className="lg:hidden h-9 w-9 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] bg-[var(--vr-surface)] text-[var(--vr-ink)] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="lg:hidden h-11 w-11 sm:h-9 sm:w-9 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] bg-[var(--vr-surface)] text-[var(--vr-ink)] inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5 sm:w-4 sm:h-4" />
             </button>
             <div className="min-w-0 flex items-center gap-2">
               <span className="lg:hidden text-xs font-bold text-[var(--vr-primary)] dark:text-[var(--vr-peach)] shrink-0">
@@ -345,7 +345,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               onClick={() => (onNavigateHome ? onNavigateHome() : navigate('/'))}
               title={isFa ? 'سایت اصلی' : 'Public site'}
               aria-label={isFa ? 'سایت اصلی' : 'Public site'}
-              className="hidden sm:inline-flex h-8 px-2.5 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] text-xs font-medium text-[var(--vr-muted)] hover:text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] items-center gap-1.5 cursor-pointer"
+              className="hidden sm:inline-flex h-9 px-2.5 rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] text-xs font-medium text-[var(--vr-muted)] hover:text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)] items-center gap-1.5 cursor-pointer"
             >
               <Home className="w-3.5 h-3.5" />
               <span>{isFa ? 'خانه' : 'Home'}</span>
@@ -354,7 +354,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         </header>
 
         {/* Scrollable Workspace Body */}
-        <main className="flex-1 min-w-0 p-3 sm:p-5 lg:p-7 pb-20 md:pb-8">
+        <main className="flex-1 min-w-0 p-3 sm:p-5 lg:p-7 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pb-8">
           <div className="max-w-[82rem] mx-auto space-y-6">{children}</div>
         </main>
       </div>
@@ -362,9 +362,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       {/* Mobile Bottom Navigation Bar (< md) */}
       <nav
         aria-label={isFa ? 'دسترسی سریع موبایل' : 'Mobile quick navigation'}
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--vr-border-strong)] bg-[var(--vr-surface)] pb-safe"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--vr-border-strong)] bg-[var(--vr-surface)]/95 backdrop-blur-md pb-safe"
       >
-        <div className="grid grid-cols-5 h-14 px-1">
+        <div className="grid grid-cols-5 min-h-[56px] px-1">
           {pinnedMobileItems.map((item) => {
             const Icon = item.icon;
             const active = item.id === activeId;
@@ -373,7 +373,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectNav(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 px-1 min-w-0 cursor-pointer ${
+                className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 min-w-0 cursor-pointer rounded-xl transition-colors ${
                   active ? 'text-[var(--vr-primary)] dark:text-[var(--vr-peach)] font-semibold' : 'text-[var(--vr-muted)]'
                 }`}
               >
@@ -385,7 +385,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="flex flex-col items-center justify-center gap-0.5 px-1 min-w-0 text-[var(--vr-muted)] cursor-pointer"
+            className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 min-w-0 text-[var(--vr-muted)] cursor-pointer rounded-xl"
           >
             <MoreHorizontal className="w-4 h-4 shrink-0" />
             <span className="text-[10px] truncate w-full text-center">{isFa ? 'بیشتر' : 'More'}</span>

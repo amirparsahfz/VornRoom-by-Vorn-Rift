@@ -66,7 +66,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                       aria-current={active ? 'page' : undefined}
                       title={collapsed ? item.label : undefined}
                       onClick={() => onSelect(item.id)}
-                      className={`group relative w-full flex items-center gap-2.5 h-10 rounded-[var(--vr-radius-md)] text-xs sm:text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      className={`group relative w-full flex items-center gap-2.5 min-h-[44px] sm:min-h-0 h-11 sm:h-10 rounded-[var(--vr-radius-md)] text-xs sm:text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                         collapsed ? 'justify-center px-0' : 'px-3 text-start'
                       } ${
                         active

@@ -119,8 +119,8 @@ export const InvitesModal: React.FC<InvitesModalProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <Button
                     variant="secondary"
-                    size="xs"
-                    leftIcon={<Copy className="w-3 h-3" />}
+                    size="sm"
+                    leftIcon={<Copy className="w-3.5 h-3.5" />}
                     onClick={() => void copyInviteLink(inv.token)}
                   >
                     {isFa ? 'کپی' : 'Copy'}
@@ -128,7 +128,7 @@ export const InvitesModal: React.FC<InvitesModalProps> = ({
                   {!inv.revoked && sessionId && (
                     <Button
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       className="text-[var(--vr-danger)]"
                       onClick={async () => {
                         await authFetch(`/api/orgs/${orgId}/sessions/${sessionId}/invites/${inv.id}/revoke`, {

@@ -234,10 +234,10 @@ export const MembersTab: React.FC<MembersTabProps> = ({
               {isFa ? 'پیش‌نمایش اعضای واردشده' : 'Validation Preview Before Commit'}
             </h3>
             <div className="flex items-center gap-2">
-              <Button variant="secondary" size="xs" onClick={() => setImportPreview(null)}>
+              <Button variant="secondary" size="sm" onClick={() => setImportPreview(null)}>
                 {isFa ? 'بستن' : 'Cancel'}
               </Button>
-              <Button variant="primary" size="xs" onClick={() => void handleCommitImport()}>
+              <Button variant="primary" size="sm" onClick={() => void handleCommitImport()}>
                 {isFa ? 'تأیید و ثبت معتبرها' : 'Commit Valid Rows'}
               </Button>
             </div>
@@ -316,7 +316,7 @@ export const MembersTab: React.FC<MembersTabProps> = ({
                     {canManage && m.roleKey !== 'org_owner' && (
                       <Button
                         variant="ghost"
-                        size="xs"
+                        size="sm"
                         className="text-[var(--vr-danger)]"
                         onClick={() => void handleRemoveMember(m.id)}
                       >

@@ -341,7 +341,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
                     </FormField>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <FormField label={isFa ? 'زبان رابط' : 'Language'}>
                       <Select value={locale} onChange={(e) => setLocale(e.target.value as 'fa' | 'en')}>
                         <option value="fa">فارسی (RTL)</option>
@@ -357,7 +357,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
                     </FormField>
                   </div>
 
-                  <Button type="submit" variant="primary" size="md" loading={busy}>
+                  <Button type="submit" variant="primary" size="md" loading={busy} className="w-full sm:w-auto">
                     {isFa ? 'ذخیره‌ی پروفایل' : 'Save Profile'}
                   </Button>
                 </form>
@@ -411,7 +411,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
                             <div>Secret: {mfaSetupSecret}</div>
                             <div className="text-[11px] text-[var(--vr-muted)] mt-1">{mfaOtpUri}</div>
                           </div>
-                          <div className="flex gap-2">
+                          <div className="flex flex-col sm:flex-row gap-2">
                             <Input inputSize="sm" required dir="ltr" maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} placeholder="6-digit OTP" className="font-mono-tabular flex-1" />
                             <Button type="submit" variant="primary" size="sm">{isFa ? 'تایید و فعال‌سازی' : 'Verify'}</Button>
                           </div>
@@ -422,7 +422,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
                         </Button>
                       )
                     ) : (
-                      <form onSubmit={handleDisableMfa} className="flex gap-2">
+                      <form onSubmit={handleDisableMfa} className="flex flex-col sm:flex-row gap-2">
                         <PasswordInput inputSize="sm" dir="ltr" value={mfaDisablePw} onChange={(e) => setMfaDisablePw(e.target.value)} placeholder={isFa ? 'رمز فعلی' : 'Current password'} className="flex-1" />
                         <Button type="submit" variant="destructive" size="sm">{isFa ? 'غیرفعال‌سازی' : 'Disable'}</Button>
                       </form>
@@ -433,13 +433,13 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
 
               {tab === 'sessions' && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-[var(--vr-ink)]">
                       {isFa ? 'دستگاه‌ها و نشست‌های فعال' : 'Active Devices & Sessions'}
                     </span>
                     <Button
                       variant="destructive"
-                      size="xs"
+                      size="sm"
                       leftIcon={<LogOut className="w-3.5 h-3.5" />}
                       onClick={() => {
                         onClose();
@@ -461,7 +461,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ open
                             {s.ipAddress || '-'} · {formatDateTime(s.lastActiveAt, locale)}
                           </div>
                         </div>
-                        <Button variant="secondary" size="xs" onClick={() => void handleRevokeSession(s.id)}>
+                        <Button variant="secondary" size="sm" onClick={() => void handleRevokeSession(s.id)}>
                           {isFa ? 'لغو' : 'Revoke'}
                         </Button>
                       </Card>

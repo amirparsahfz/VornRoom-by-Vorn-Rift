@@ -253,30 +253,30 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
                   </StatusBadge>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2">
                   {s.status === 'active' && (
                     <>
-                      <Button variant="primary" size="xs" onClick={() => onJoinRoom(s.id)}>
+                      <Button variant="primary" size="sm" onClick={() => onJoinRoom(s.id)}>
                         {t.joinRoom}
                       </Button>
                       <Button
                         variant="secondary"
-                        size="xs"
+                        size="sm"
                         iconOnly
                         aria-label={isFa ? 'کپی لینک' : 'Copy link'}
                         onClick={() => onCopyRoomLink(s.id)}
                       >
-                        <Copy className="w-3.5 h-3.5" />
+                        <Copy className="w-4 h-4" />
                       </Button>
-                      <Button variant="secondary" size="xs" onClick={() => onOpenInvites(s.id)}>
+                      <Button variant="secondary" size="sm" onClick={() => onOpenInvites(s.id)}>
                         {isFa ? 'دعوت' : 'Invites'}
                       </Button>
                     </>
                   )}
                   <Button
                     variant="secondary"
-                    size="xs"
-                    leftIcon={<Ticket className="w-3.5 h-3.5 text-[var(--vr-accent)]" />}
+                    size="sm"
+                    leftIcon={<Ticket className="w-4 h-4 text-[var(--vr-accent)]" />}
                     onClick={() => onOpenTicketing(s.id)}
                   >
                     {isFa ? 'بلیط' : 'Tickets'}
@@ -284,7 +284,7 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
                   {s.status === 'active' && canEnd && (
                     <Button
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       className="text-[var(--vr-danger)]"
                       onClick={() => onRequestClose(s.id)}
                     >

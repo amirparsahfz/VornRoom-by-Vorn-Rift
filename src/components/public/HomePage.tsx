@@ -176,7 +176,7 @@ export const HomePage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth }) =
                   <button
                     type="button"
                     onClick={() => navigate(item.path)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--vr-primary)] dark:text-[var(--vr-peach)] hover:underline cursor-pointer self-start"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 py-1.5 sm:py-0 text-xs font-semibold text-[var(--vr-primary)] dark:text-[var(--vr-peach)] hover:underline cursor-pointer self-start"
                   >
                     <span>{isFa ? item.ctaFa : item.ctaEn}</span>
                     <DirArrow className="w-3.5 h-3.5" aria-hidden="true" />

@@ -71,11 +71,11 @@ export const RecordingsTab: React.FC<RecordingsTabProps> = ({
                       <span>{formatDateTime(rec.createdAt, locale)}</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {rec.status === 'ready' && (
                       <Button
                         variant="primary"
-                        size="xs"
+                        size="sm"
                         leftIcon={<Download className="w-3.5 h-3.5" />}
                         onClick={async () => {
                           const r = await authFetch(`/api/orgs/${orgId}/recordings/${rec.id}/download-url`);
@@ -94,7 +94,7 @@ export const RecordingsTab: React.FC<RecordingsTabProps> = ({
                     )}
                     <Button
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       leftIcon={<Trash2 className="w-3.5 h-3.5" />}
                       className="text-[var(--vr-danger)]"
                       onClick={async () => {
@@ -149,7 +149,7 @@ export const RecordingsTab: React.FC<RecordingsTabProps> = ({
                     {canDeleteAi && (
                       <Button
                         variant="ghost"
-                        size="xs"
+                        size="sm"
                         className="text-[var(--vr-danger)]"
                         onClick={async () => {
                           await authFetch(`/api/orgs/${orgId}/ai/${art.id}`, { method: 'DELETE' });
