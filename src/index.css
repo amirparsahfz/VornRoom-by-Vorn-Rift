@@ -616,3 +616,133 @@ html[dir='rtl'] .vr-hero-title {
   background-color: rgba(168, 85, 247, 0.5);
 }
 
+/* ============================================================================
+   VornRoom Premium Landing Design System (.vr-landing)
+   Approved Visual Direction: Dark Premium · Deep Plum · Cold Violet · Ambient Light
+   ============================================================================ */
+.vr-landing {
+  --landing-bg: #F7F5F0;
+  --landing-surface: #FFFFFF;
+  --landing-surface-elevated: #F1EDE4;
+  --landing-plum: #502D55;
+  --landing-primary: #935073;
+  --landing-violet: #7C3AED;
+  --landing-cold-violet: #6D4B8C;
+  --landing-text: #1F1222;
+  --landing-muted: #58465B;
+  --landing-border: rgba(80, 45, 85, 0.14);
+  --landing-border-strong: rgba(80, 45, 85, 0.24);
+  --landing-card-bg: rgba(255, 255, 255, 0.88);
+  --landing-header-bg: rgba(255, 255, 255, 0.9);
+  background-color: var(--landing-bg);
+  color: var(--landing-text);
+}
+
+.dark .vr-landing,
+.vr-landing.vr-landing-dark {
+  --landing-bg: #0B0910;
+  --landing-surface: #14101C;
+  --landing-surface-elevated: #1C1626;
+  --landing-plum: #502D55;
+  --landing-primary: #935073;
+  --landing-violet: #A855F7;
+  --landing-cold-violet: #8061A0;
+  --landing-text: #F7F3FA;
+  --landing-muted: #B6A9BE;
+  --landing-border: rgba(168, 85, 247, 0.18);
+  --landing-border-strong: rgba(168, 85, 247, 0.34);
+  --landing-card-bg: rgba(20, 16, 28, 0.84);
+  --landing-header-bg: rgba(11, 9, 16, 0.84);
+
+  /* Align shared UI primitives inside the dark landing container */
+  --vr-bg: var(--landing-bg);
+  --vr-surface: var(--landing-surface);
+  --vr-surface-subtle: var(--landing-surface-elevated);
+  --vr-surface-elevated: var(--landing-surface-elevated);
+  --vr-border: var(--landing-border);
+  --vr-border-strong: var(--landing-border-strong);
+  --vr-ink: var(--landing-text);
+  --vr-ink-soft: #E5DCF0;
+  --vr-muted: var(--landing-muted);
+  --vr-primary: var(--landing-violet);
+  --vr-primary-hover: #9333EA;
+  --vr-primary-ink: #FFFFFF;
+  --vr-primary-soft: rgba(168, 85, 247, 0.16);
+  --vr-accent: #C4B5D6;
+  --vr-accent-soft: rgba(168, 85, 247, 0.14);
+  --vr-focus: var(--landing-violet);
+}
+
+.vr-landing-hero-atmosphere {
+  position: relative;
+  overflow: hidden;
+}
+
+.vr-landing-hero-atmosphere::before {
+  content: '';
+  position: absolute;
+  inset: -12% -8% auto -8%;
+  height: 112%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.72;
+  background-image:
+    radial-gradient(48% 54% at 22% 38%, rgba(168, 85, 247, 0.18) 0%, rgba(168, 85, 247, 0) 70%),
+    radial-gradient(42% 46% at 82% 24%, rgba(80, 45, 85, 0.28) 0%, rgba(80, 45, 85, 0) 72%),
+    radial-gradient(56% 42% at 50% 88%, rgba(128, 97, 160, 0.14) 0%, rgba(128, 97, 160, 0) 74%);
+}
+
+.vr-landing:not(.vr-landing-dark):not(.dark .vr-landing) .vr-landing-hero-atmosphere::before {
+  opacity: 0.48;
+  background-image:
+    radial-gradient(46% 52% at 24% 34%, rgba(124, 58, 237, 0.08) 0%, rgba(124, 58, 237, 0) 70%),
+    radial-gradient(42% 46% at 80% 24%, rgba(80, 45, 85, 0.08) 0%, rgba(80, 45, 85, 0) 72%);
+}
+
+@keyframes vrLandingWaveDrift {
+  0%, 100% {
+    opacity: 0.55;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translate3d(-1.5%, 1%, 0) scale(1.02);
+  }
+}
+
+.vr-landing-light-wave {
+  animation: vrLandingWaveDrift 12s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.vr-landing-cta-surface {
+  background-color: var(--landing-surface);
+  background-image:
+    radial-gradient(62% 88% at 15% 15%, rgba(168, 85, 247, 0.16) 0%, rgba(168, 85, 247, 0) 68%),
+    radial-gradient(55% 75% at 88% 92%, rgba(80, 45, 85, 0.34) 0%, rgba(80, 45, 85, 0) 70%);
+}
+
+.vr-landing:not(.vr-landing-dark):not(.dark .vr-landing) .vr-landing-cta-surface {
+  background-image:
+    radial-gradient(62% 88% at 15% 15%, rgba(124, 58, 237, 0.07) 0%, rgba(124, 58, 237, 0) 68%),
+    radial-gradient(55% 75% at 88% 92%, rgba(80, 45, 85, 0.06) 0%, rgba(80, 45, 85, 0) 70%);
+}
+
+:root[data-perf="ultra"] .vr-landing-hero-atmosphere::before,
+:root[data-perf="low"] .vr-landing-hero-atmosphere::before,
+:root[data-perf="ultra"] .vr-landing-light-wave,
+:root[data-perf="low"] .vr-landing-light-wave {
+  animation: none !important;
+  will-change: auto;
+}
+
+:root[data-perf="ultra"] .vr-landing-light-wave {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vr-landing-light-wave {
+    animation: none !important;
+    will-change: auto;
+  }
+}

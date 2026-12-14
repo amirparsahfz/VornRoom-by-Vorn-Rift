@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, Menu, Megaphone, Monitor, Moon, Sun, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, Menu, Megaphone, Monitor, Moon, Sun, User, X } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { COPY } from '../shared/i18n.ts';
 import { PerformanceModeSelect } from './PerformanceModeSelect.tsx';
@@ -34,15 +34,20 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
   const t = COPY[locale];
   const [menuOpen, setMenuOpen] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
-  const currentPath = route.split('?')[0];
+  const rawPath = route.split('?')[0] || '/';
+  const currentPath = rawPath.length > 1 && rawPath.endsWith('/') ? rawPath.slice(0, -1) : rawPath;
+  const isHome = currentPath === '/';
+  const isDarkLanding = isHome && theme !== 'light';
   const visible = activeAnnouncements.filter((a) => !dismissedIds.includes(a.id));
+  const DirArrow = isFa ? ArrowLeft : ArrowRight;
 
   const navItems = [
-    { path: '/classes', label: t.navClasses },
-    { path: '/webinars', label: t.navWebinars },
-    { path: '/pricing', label: t.navPricing },
-    { path: '/help', label: t.navHelp },
-    { path: '/about', label: t.navAbout },
+    { path: '/', label: isFa ? 'صفحه اصلی' : 'Home', shortEn: 'Home', shortFa: 'صفحه اصلی' },
+    { path: '/classes', label: isFa ? 'کلاس‌ها' : 'Classes', shortEn: 'Classes', shortFa: 'کلاس‌ها' },
+    { path: '/webinars', label: isFa ? 'وبینارها' : 'Webinars', shortEn: 'Webinars', shortFa: 'وبینارها' },
+    { path: '/pricing', label: isFa ? 'قیمت‌گذاری' : 'Pricing', shortEn: 'Pricing', shortFa: 'قیمت‌گذاری' },
+    { path: '/help', label: isFa ? 'راهنما' : 'Help', shortEn: 'Help', shortFa: 'راهنما' },
+    { path: '/about', label: isFa ? 'درباره ما' : 'About', shortEn: 'About', shortFa: 'درباره ما' },
   ];
 
   useEffect(() => {
@@ -59,31 +64,70 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
     setMenuOpen(false);
   };
 
-  const primaryLabel =
-    firebaseUser && !isGuest ? t.dashboard : isGuest ? (isFa ? 'ورود' : 'Sign in') : t.startFree;
-  const compactLabel =
-    firebaseUser && !isGuest ? (isFa ? 'داشبورد' : 'Open') : isGuest ? (isFa ? 'ورود' : 'Sign in') : isFa ? 'شروع' : 'Start';
+  const isSignedIn = Boolean(firebaseUser && !isGuest);
+  const primaryLabel = isSignedIn
+    ? t.dashboard
+    : isGuest
+      ? isFa
+        ? 'ورود به حساب'
+        : 'Sign In'
+      : isFa
+        ? 'شروع رایگان'
+        : 'Start Free';
+  const compactLabel = isSignedIn
+    ? isFa
+      ? 'داشبورد'
+      : 'Open'
+    : isGuest
+      ? isFa
+        ? 'ورود'
+        : 'Sign In'
+      : isFa
+        ? 'شروع'
+        : 'Start';
+
+  const shellClasses = isHome
+    ? `vr-landing ${isDarkLanding ? 'vr-landing-dark' : ''} min-h-[100dvh] flex flex-col overflow-x-clip`
+    : 'min-h-[100dvh] flex flex-col bg-[var(--vr-bg)] text-[var(--vr-ink)] overflow-x-clip';
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[var(--vr-bg)] text-[var(--vr-ink)] overflow-x-clip">
-      <header className="sticky top-0 z-40 border-b border-[var(--vr-border)] bg-[var(--vr-surface)] pt-safe">
+    <div className={shellClasses}>
+      <header
+        className={`sticky top-0 z-40 border-b pt-safe transition-colors ${
+          isHome
+            ? 'border-[var(--landing-border)] bg-[var(--landing-header-bg)] backdrop-blur-md'
+            : 'border-[var(--vr-border)] bg-[var(--vr-surface)]'
+        }`}
+      >
         <div className="vr-container">
-          <div className="h-16 flex items-center justify-between gap-3">
-            {/* Brand */}
+          <div className="h-16 flex items-center justify-between gap-4 lg:gap-8">
+            {/* Zone 1: Brand Lockup */}
             <button
               type="button"
               onClick={() => go('/')}
               aria-label={t.brand}
-              className="inline-flex items-center gap-2.5 min-w-0 shrink cursor-pointer"
+              className="inline-flex items-center gap-2.5 min-w-0 shrink-0 cursor-pointer"
             >
               <VornLogoIcon size="sm" />
-              <span dir="ltr" className="font-vorn-wordmark text-[24px] sm:text-[28px] leading-none whitespace-nowrap">
-                {t.brand}
-              </span>
+              {isHome ? (
+                <span
+                  dir="ltr"
+                  className="text-lg sm:text-xl font-bold tracking-tight text-[var(--landing-text)] whitespace-nowrap"
+                >
+                  {t.brand}
+                </span>
+              ) : (
+                <span dir="ltr" className="font-vorn-wordmark text-[24px] sm:text-[28px] leading-none whitespace-nowrap">
+                  {t.brand}
+                </span>
+              )}
             </button>
 
-            {/* Primary Links */}
-            <nav aria-label={isFa ? 'ناوبری اصلی' : 'Primary navigation'} className="hidden md:flex items-center gap-1 lg:gap-2">
+            {/* Zone 2: Clean Single-Line Navigation Links */}
+            <nav
+              aria-label={isFa ? 'ناوبری اصلی' : 'Primary navigation'}
+              className="hidden lg:flex items-center gap-5 xl:gap-7"
+            >
               {navItems.map((item) => {
                 const active = currentPath === item.path;
                 return (
@@ -92,39 +136,86 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                     type="button"
                     onClick={() => go(item.path)}
                     aria-current={active ? 'page' : undefined}
-                    className={`h-9 px-3 rounded-[var(--vr-radius-md)] text-[13px] whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`relative h-16 px-1 inline-flex items-center text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] dark:text-[var(--vr-peach)] font-semibold'
-                        : 'text-[var(--vr-muted)] font-medium hover:text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
+                        ? isHome
+                          ? 'text-[var(--landing-text)] font-semibold'
+                          : 'text-[var(--vr-primary)] dark:text-[var(--vr-peach)] font-semibold'
+                        : isHome
+                          ? 'text-[var(--landing-muted)] font-medium hover:text-[var(--landing-text)]'
+                          : 'text-[var(--vr-muted)] font-medium hover:text-[var(--vr-ink)]'
                     }`}
                   >
-                    {item.label}
+                    <span>{item.label}</span>
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute bottom-0 inset-x-0 h-[2px] rounded-full ${
+                          isHome ? 'bg-[var(--landing-violet)]' : 'bg-[var(--vr-primary)]'
+                        }`}
+                      />
+                    )}
                   </button>
                 );
               })}
             </nav>
 
-            {/* Actions */}
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Zone 3: Auth & Primary CTA + Mobile Trigger */}
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
               {isGuest && (
                 <Button variant="ghost" size="sm" onClick={() => void signOut()} className="hidden sm:inline-flex">
                   {isFa ? 'خروج مهمان' : 'Exit guest'}
                 </Button>
               )}
+
+              {!isSignedIn && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className={`hidden md:inline-flex h-10 px-4 rounded-xl border text-xs font-semibold items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    isHome
+                      ? 'border-[var(--landing-border-strong)] bg-[var(--landing-surface)]/80 text-[var(--landing-text)] hover:border-[var(--landing-violet)] hover:bg-[var(--landing-surface-elevated)]'
+                      : 'border-[var(--vr-border-strong)] bg-[var(--vr-surface)] text-[var(--vr-ink)] hover:bg-[var(--vr-surface-subtle)]'
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5 opacity-80 shrink-0" aria-hidden="true" />
+                  <span>{isFa ? 'ورود به حساب' : 'Sign In'}</span>
+                </button>
+              )}
+
               <Button
                 variant="primary"
                 size="md"
-                onClick={() => (firebaseUser && !isGuest ? go('/dashboard') : onOpenAuth())}
+                onClick={() => (isSignedIn ? go('/dashboard') : onOpenAuth())}
+                rightIcon={<DirArrow className="w-3.5 h-3.5 hidden sm:inline-block" aria-hidden="true" />}
+                className={
+                  isHome
+                    ? 'rounded-xl bg-[var(--landing-violet)] hover:bg-[#9333EA] text-white shadow-[0_8px_22px_-8px_rgba(168,85,247,0.6)]'
+                    : ''
+                }
               >
                 <span className="sm:hidden">{compactLabel}</span>
                 <span className="hidden sm:inline">{primaryLabel}</span>
               </Button>
+
               <button
                 type="button"
-                aria-label={isFa ? 'منو' : 'Menu'}
+                aria-label={
+                  menuOpen
+                    ? isFa
+                      ? 'بستن منو'
+                      : 'Close menu'
+                    : isFa
+                      ? 'باز کردن منو'
+                      : 'Open menu'
+                }
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((v) => !v)}
-                className="md:hidden h-11 w-11 inline-flex items-center justify-center rounded-[var(--vr-radius-md)] border border-[var(--vr-border)] bg-[var(--vr-surface)] text-[var(--vr-ink)] cursor-pointer"
+                className={`lg:hidden h-11 w-11 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                  isHome
+                    ? 'border-[var(--landing-border-strong)] bg-[var(--landing-surface)] text-[var(--landing-text)]'
+                    : 'border-[var(--vr-border)] bg-[var(--vr-surface)] text-[var(--vr-ink)]'
+                }`}
               >
                 {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               </button>
@@ -132,9 +223,15 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
           </div>
         </div>
 
-        {/* Mobile Nav Drawer */}
+        {/* Mobile & Tablet Nav Drawer */}
         {menuOpen && (
-          <div className="md:hidden border-t border-[var(--vr-border)] bg-[var(--vr-surface)] max-h-[78dvh] overflow-y-auto fv-palette-scroll vr-animate-sheet pb-safe">
+          <div
+            className={`lg:hidden border-t max-h-[82dvh] overflow-y-auto fv-palette-scroll vr-animate-sheet pb-safe ${
+              isHome
+                ? 'border-[var(--landing-border)] bg-[var(--landing-surface)] text-[var(--landing-text)]'
+                : 'border-[var(--vr-border)] bg-[var(--vr-surface)] text-[var(--vr-ink)]'
+            }`}
+          >
             <div className="vr-container py-3 space-y-1.5">
               {navItems.map((item) => {
                 const active = currentPath === item.path;
@@ -143,16 +240,17 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                     key={item.path}
                     type="button"
                     onClick={() => go(item.path)}
-                    className={`w-full min-h-[44px] px-3 rounded-[var(--vr-radius-md)] flex items-center justify-between text-sm text-start cursor-pointer ${
+                    className={`w-full min-h-[44px] px-3 rounded-xl flex items-center justify-between text-sm text-start cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] dark:text-[var(--vr-peach)] font-semibold'
-                        : 'text-[var(--vr-ink-soft)] hover:bg-[var(--vr-surface-subtle)]'
+                        ? 'bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] font-semibold'
+                        : 'hover:bg-[var(--vr-surface-subtle)]'
                     }`}
                   >
                     <span>{item.label}</span>
                   </button>
                 );
               })}
+
               <div className="pt-2.5 mt-1 border-t border-[var(--vr-border)] space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1 p-1 rounded-[var(--vr-radius-md)] bg-[var(--vr-surface-subtle)] border border-[var(--vr-border)]">
@@ -187,18 +285,35 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
                     <span dir="ltr">{isFa ? 'EN' : 'فا'}</span>
                   </Button>
                 </div>
-                <Button
-                  variant="primary"
-                  size="md"
-                  className="w-full"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    if (firebaseUser && !isGuest) go('/dashboard');
-                    else onOpenAuth();
-                  }}
-                >
-                  {primaryLabel}
-                </Button>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {!isSignedIn && (
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      className="w-full"
+                      leftIcon={<User className="w-4 h-4" />}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenAuth();
+                      }}
+                    >
+                      {isFa ? 'ورود به حساب' : 'Sign In'}
+                    </Button>
+                  )}
+                  <Button
+                    variant="primary"
+                    size="md"
+                    className={`w-full ${isSignedIn ? 'sm:col-span-2' : ''}`}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (isSignedIn) go('/dashboard');
+                      else onOpenAuth();
+                    }}
+                  >
+                    {primaryLabel}
+                  </Button>
+                </div>
               </div>
             </div>
           </div>
@@ -232,17 +347,27 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
 
       <main className="flex-1">{children}</main>
 
-      <footer className="border-t border-[var(--vr-border)] bg-[var(--vr-surface)] mt-14 sm:mt-20 pb-safe">
+      <footer
+        className={`border-t pb-safe ${
+          isHome
+            ? 'border-[var(--landing-border)] bg-[var(--landing-surface)] mt-8 sm:mt-14'
+            : 'border-[var(--vr-border)] bg-[var(--vr-surface)] mt-14 sm:mt-20'
+        }`}
+      >
         <div className="vr-container py-10 sm:py-12">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
             <div className="sm:col-span-2 space-y-3">
               <div dir="ltr" className="inline-flex items-center gap-2.5">
                 <VornLogoIcon size="sm" />
-                <span className="font-vorn-wordmark text-[26px] leading-none">{t.brand}</span>
+                {isHome ? (
+                  <span className="text-xl font-bold tracking-tight text-[var(--landing-text)]">{t.brand}</span>
+                ) : (
+                  <span className="font-vorn-wordmark text-[26px] leading-none">{t.brand}</span>
+                )}
               </div>
               <p className="text-xs sm:text-sm text-[var(--vr-muted)] max-w-md leading-relaxed">
                 {isFa
-                  ? 'یه اتاق زنده برای کلاس، وبینار و جلسه‌ی تیمی: تخته سفید مشترک، حضور و غیاب دقیق و فروش بلیط. همه‌چی یه‌جا.'
+                  ? 'پلتفرم کلاس آنلاین، وبینار و جلسه‌ی تیمی: تخته سفید مشترک، حضور و غیاب دقیق و فروش بلیط در یک محیط یکپارچه.'
                   : 'A unified platform for live classes, webinars, and team sessions: shared whiteboard, server-stamped attendance, and ticketing.'}
               </p>
             </div>
@@ -251,7 +376,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
               <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--vr-muted)] mb-2">
                 {isFa ? 'پلتفرم' : 'Platform'}
               </h2>
-              {navItems.slice(0, 3).map((item) => (
+              {navItems.slice(1, 4).map((item) => (
                 <button
                   key={item.path}
                   type="button"
@@ -265,9 +390,9 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
 
             <div className="space-y-1">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--vr-muted)] mb-2">
-                {isFa ? 'کمک و ارتباط' : 'Support'}
+                {isFa ? 'پشتیبانی و ارتباط' : 'Support & Contact'}
               </h2>
-              {navItems.slice(3).map((item) => (
+              {navItems.slice(4).map((item) => (
                 <button
                   key={item.path}
                   type="button"
@@ -279,10 +404,17 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
               ))}
               <button
                 type="button"
+                onClick={() => go('/about')}
+                className="block w-full py-2 sm:py-1 text-sm text-[var(--vr-ink-soft)] hover:text-[var(--vr-primary)] text-start cursor-pointer"
+              >
+                {isFa ? 'تماس با ما' : 'Contact'}
+              </button>
+              <button
+                type="button"
                 onClick={onOpenAuth}
                 className="block w-full py-2 sm:py-1 text-sm text-[var(--vr-ink-soft)] hover:text-[var(--vr-primary)] text-start cursor-pointer"
               >
-                {t.signIn}
+                {isFa ? 'ورود به حساب' : t.signIn}
               </button>
             </div>
           </div>
@@ -325,9 +457,11 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({ children, onOpenAuth
             </div>
 
             <p className="text-xs text-[var(--vr-muted)]">
-              <span dir="ltr" className="font-semibold text-[var(--vr-ink-soft)]">VornRoom</span>
+              <span dir="ltr" className="font-semibold text-[var(--vr-ink-soft)]">
+                © {new Date().getFullYear()} VornRoom
+              </span>
               <span className="mx-2" aria-hidden="true">·</span>
-              {isFa ? 'هوش مصنوعی فقط با اجازه‌ی میزبان روشن می‌شه' : 'AI runs only with explicit host consent'}
+              {isFa ? 'هوش مصنوعی فقط با اجازه‌ی میزبان فعال می‌شود' : 'AI runs only with explicit host consent'}
             </p>
           </div>
         </div>
