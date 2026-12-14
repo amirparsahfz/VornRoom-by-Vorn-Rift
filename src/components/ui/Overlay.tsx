@@ -30,10 +30,29 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   children,
 }) => {
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  const titleId = React.useId();
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement;
+    const dialog = dialogRef.current;
+    dialog?.focus({ preventScroll: true });
+    return () => { if (previous instanceof HTMLElement) previous.focus({ preventScroll: true }); };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+      const targets = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex="0"]',
+      )).filter(el => el.getClientRects().length && el.tabIndex >= 0);
+      const first = targets[0], last = targets[targets.length - 1];
+      if (!first || document.activeElement === dialogRef.current ||
+          document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -44,6 +63,9 @@ export const Modal: React.FC<ModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-[var(--vr-scrim)] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto vr-animate-fade"
+      ref={dialogRef}
+      tabIndex={-1}
+      aria-labelledby={title ? titleId : undefined}
       role="dialog"
       aria-modal="true"
       onMouseDown={(e) => {
@@ -51,15 +73,15 @@ export const Modal: React.FC<ModalProps> = ({
       }}
     >
       <div
-        className={`vr-card-elevated w-full ${MODAL_WIDTH[size]} sm:my-auto max-h-[90dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden rounded-b-none rounded-t-2xl sm:rounded-[var(--vr-radius-lg)] vr-animate-sheet sm:vr-animate-modal`}
+        className={`vr-modal vr-card-elevated w-full ${MODAL_WIDTH[size]} sm:my-auto max-h-[90dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden rounded-b-none rounded-t-2xl sm:rounded-[var(--vr-radius-lg)] vr-animate-sheet sm:vr-animate-modal`}
       >
         <div className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0">
           <div className="w-10 h-1 rounded-full bg-[var(--vr-border-strong)]" />
         </div>
         {(title || description) && (
-          <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 border-b border-[var(--vr-border)] shrink-0">
+          <div className="vr-modal-title flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 border-b border-[var(--vr-border)] shrink-0">
             <div className="min-w-0 space-y-0.5">
-              {title && <h2 className="text-base sm:text-lg font-bold text-[var(--vr-ink)]">{title}</h2>}
+              {title && <h2 id={titleId} className="text-base sm:text-lg font-bold text-[var(--vr-ink)]">{title}</h2>}
               {description && <p className="text-xs text-[var(--vr-muted)]">{description}</p>}
             </div>
             <button
@@ -72,7 +94,7 @@ export const Modal: React.FC<ModalProps> = ({
             </button>
           </div>
         )}
-        <div className={`p-4 sm:p-5 overflow-y-auto fv-palette-scroll flex-1 min-h-0 ${!footer ? 'pb-safe' : ''}`}>{children}</div>
+        <div className={`vr-modal-body p-4 sm:p-5 overflow-y-auto fv-palette-scroll flex-1 min-h-0 ${!footer ? 'pb-safe' : ''}`}>{children}</div>
         {footer && (
           <div className="px-4 sm:px-5 py-3 sm:py-3.5 pb-safe border-t border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] flex flex-wrap items-center justify-end gap-2 shrink-0">
             {footer}

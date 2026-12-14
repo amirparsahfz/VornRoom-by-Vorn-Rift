@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, Plus, Ticket, Users, Video } from 'lucide-react';
+import { CalendarDays, Check, Copy, ExternalLink, Plus, Ticket, Users, Video } from 'lucide-react';
 import { CAPABILITIES } from '../../shared/capabilities.ts';
 import { COPY, formatDateTime, formatNumber, type Locale } from '../../shared/i18n.ts';
 import type { SessionRecord } from '../../shared/types.ts';
@@ -84,8 +84,10 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
   return (
     <div className="space-y-5">
       <PageHeader
+        className="session-masthead"
+        eyebrow={new Intl.DateTimeFormat(isFa ? 'fa-IR' : 'en-GB', {weekday: 'long', day: 'numeric', month: 'long'}).format(new Date())}
         title={isFa ? 'جلسه‌ها و وبینارها' : 'Sessions & Webinars'}
-        description={t.capacityLimitNote}
+        description={isFa ? 'کلاس‌ها، لینک دعوت و بلیط‌های خود را مدیریت کنید.' : 'Manage your classes, invitations and tickets.'}
         actions={
           canCreate && (
             <Button variant="primary" size="md" leftIcon={<Plus className="w-4 h-4" />} onClick={onOpenCreate}>
@@ -106,6 +108,7 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
         <MetricCard
           label={isFa ? 'کل جلسه‌ها' : 'Total Sessions'}
           value={formatNumber(sessions.length, locale)}
+          icon={<CalendarDays className="w-4 h-4" />}
           tone="neutral"
         />
         <MetricCard
@@ -133,6 +136,9 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
             <StatusBadge tone="primary">
               {formatNumber(checklistDoneCount, locale)} / {formatNumber(4, locale)}
             </StatusBadge>
+          </div>
+          <div className="h-1.5 rounded-full bg-[var(--vr-surface-subtle)]" aria-hidden="true">
+            <div className="h-full rounded-full bg-[var(--vr-accent)]" style={{width: checklistDoneCount * 25 + '%'}} />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
             {[
@@ -173,7 +179,11 @@ export const SessionsTab: React.FC<SessionsTabProps> = ({
                   key={step.key}
                   type="button"
                   onClick={step.action}
-                  className={`p-3 rounded-[var(--vr-radius-md)] border text-start flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  disabled={
+                    (step.key === 'firstRoom' && !canCreate) ||
+                    (['copyLink', 'deviceCheck'].includes(step.key) && !sessions[0])
+                  }
+                  className={`disabled:opacity-60 disabled:cursor-not-allowed p-3 rounded-[var(--vr-radius-md)] border text-start flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                     done
                       ? 'bg-[var(--vr-success-soft)] border-[var(--vr-success)]/35 text-[var(--vr-ink)]'
                       : 'bg-[var(--vr-surface-subtle)] border-[var(--vr-border)] hover:border-[var(--vr-border-strong)] text-[var(--vr-ink)]'

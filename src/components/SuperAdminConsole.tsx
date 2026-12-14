@@ -495,7 +495,7 @@ export const SuperAdminConsole: React.FC = () => {
 
   if (authLoading) {
     return (
-      <div className="min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-6">
+      <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-6">
         <Card padding="md" className="text-sm text-[var(--vr-muted)]">
           {isFa ? 'در حال بررسی سطح دسترسی…' : 'Verifying administrator session...'}
         </Card>
@@ -505,7 +505,7 @@ export const SuperAdminConsole: React.FC = () => {
 
   if (needsBootstrap) {
     return (
-      <div className="min-h-[100dvh] bg-[var(--vr-bg)] flex flex-col items-center justify-center p-4 gap-5">
+      <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] flex flex-col items-center justify-center p-4 gap-5">
         <SuperAdminBootstrapCard onCompleted={() => void refreshBootstrapStatus()} />
         <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
           {isFa ? 'بازگشت به صفحه اصلی' : 'Return Home'}
@@ -532,7 +532,7 @@ export const SuperAdminConsole: React.FC = () => {
     };
 
     return (
-      <div className="min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-4">
+      <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-4">
         <Card variant="elevated" padding="lg" className="w-full max-w-md space-y-5">
           <div className="flex items-center gap-3">
             <VornLogoIcon size="sm" />
@@ -604,7 +604,7 @@ export const SuperAdminConsole: React.FC = () => {
 
   if (!hasAnyAdminAccess) {
     return (
-      <div className="min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-4">
+      <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-4">
         <Card variant="elevated" padding="lg" className="w-full max-w-md text-center space-y-4">
           <div className="w-12 h-12 mx-auto rounded-[var(--vr-radius-lg)] bg-[var(--vr-danger-soft)] text-[var(--vr-danger)] flex items-center justify-center">
             <Lock className="w-6 h-6" />

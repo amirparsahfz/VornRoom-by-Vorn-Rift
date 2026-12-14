@@ -56,7 +56,7 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
 
     return (
       <div
-        className={`relative min-h-0 min-w-0 w-full h-full rounded-[16px] overflow-hidden bg-[var(--meeting-surface-card,#191521)] border flex items-center justify-center transition-[border-color,box-shadow] duration-150 ${
+        className={`participant-view relative min-h-0 min-w-0 w-full h-full rounded-[20px] overflow-hidden bg-[var(--meeting-surface-card,#191521)] border flex items-center justify-center transition-[border-color,box-shadow] duration-150 ${
           isSpeaking
             ? 'border-[var(--vornroom-primary,#A855F7)] ring-2 ring-[var(--vornroom-primary,#A855F7)]/55 shadow-[0_0_24px_rgba(168,85,247,0.22)]'
             : p.role === 'host'
@@ -85,10 +85,10 @@ export const ParticipantTile: React.FC<ParticipantTileProps> = React.memo(
             onVideoTelemetry={onVideoTelemetry}
           />
         ) : (
-          <div className="flex flex-col items-center gap-1.5 text-[var(--meeting-text,#F5F1F8)] px-2 text-center">
+          <div className="camera-placeholder flex flex-col items-center justify-center gap-3 text-[var(--meeting-text,#F5F1F8)] px-2 text-center">
             <div
               className={`${
-                compact ? 'w-11 h-11 text-sm' : 'w-14 h-14 text-lg'
+                compact ? 'w-11 h-11 text-sm' : 'speaker-avatar'
               } rounded-full bg-[var(--vornroom-plum,#7135A5)]/85 text-white border border-[var(--meeting-lavender,#BBA5CC)]/25 flex items-center justify-center font-semibold select-none shadow-sm`}
             >
               {p.displayName.slice(0, 1).toUpperCase()}

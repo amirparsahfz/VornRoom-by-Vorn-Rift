@@ -167,22 +167,21 @@ export const HelpPage: React.FC = () => {
     <div className="vr-container py-10 sm:py-14 space-y-8">
       <header className="max-w-2xl space-y-3">
         <div className="text-xs font-semibold text-[var(--vr-accent)]">{isFa ? 'راهنمای محصول' : 'Product guide'}</div>
-        <h1 className="vr-hero-title">{isFa ? 'راهنما؛ ساده و قدم‌به‌قدم' : 'The help index'}</h1>
+        <h1 className="vr-hero-title">{isFa ? 'چطور می‌توانیم کمک کنیم؟' : 'How can we help?'}</h1>
         <p className="text-sm sm:text-base text-[var(--vr-muted)] leading-relaxed">
           {isFa
-            ? 'هر مورد یه کار واقعی تو برنامه رو توضیح می‌ده. یه کلمه جستجو کن یا از دسته‌ها یکی رو انتخاب کن.'
-            : 'Each entry explains one real workflow in the product. Search or filter by category.'}
+            ? 'موضوعی را جستجو کنید یا یکی از دسته‌ها را انتخاب کنید.'
+            : 'Search the guides or explore a category.'}
         </p>
+        <div className="max-w-xl">
+          <SearchInput
+            value={helpQuery}
+            onChange={(e) => setHelpQuery(e.target.value)}
+            onClear={() => setHelpQuery('')}
+            placeholder={isFa ? 'مثلاً: تخته سفید، حضور و غیاب، امنیت' : 'e.g. whiteboard, attendance, privacy'}
+          />
+        </div>
       </header>
-
-      <div className="max-w-xl">
-        <SearchInput
-          value={helpQuery}
-          onChange={(e) => setHelpQuery(e.target.value)}
-          onClear={() => setHelpQuery('')}
-          placeholder={isFa ? 'مثلاً: تخته سفید، حضور و غیاب، امنیت' : 'e.g. whiteboard, attendance, privacy'}
-        />
-      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <aside className="lg:col-span-3 lg:sticky lg:top-20">

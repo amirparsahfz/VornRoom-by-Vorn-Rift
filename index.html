@@ -15,25 +15,13 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0B0910" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f6f7fc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#090b19" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
-    <link rel="icon" type="image/png" sizes="64x64" href="/assets/images/vorn-favicon-64.png" />
+    <link rel="icon" type="image/svg+xml" href="/portal.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/vorn-touch-180.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&family=Pinyon+Script&family=Plus+Jakarta+Sans:wght@400..700&family=Vazirmatn:wght@400..700&display=swap"
-      rel="stylesheet"
-      media="print"
-      onload="this.media='all'"
-    />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500&family=Pinyon+Script&family=Plus+Jakarta+Sans:wght@400..700&family=Vazirmatn:wght@400..700&display=swap"
-        rel="stylesheet"
-      />
-    </noscript>
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/vazirmatn-arabic-wght-normal.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin />
     <script>
       (function () {
         // Paint the right language, direction and theme on the very first frame, so a
@@ -82,11 +70,7 @@
             l.as = 'image';
             l.type = 'image/webp';
             l.setAttribute('fetchpriority', 'high');
-            l.setAttribute(
-              'imagesrcset',
-              '/assets/images/hero_persian_classroom-640.webp 640w, /assets/images/hero_persian_classroom-960.webp 960w, /assets/images/hero_persian_classroom-1376.webp 1376w'
-            );
-            l.setAttribute('imagesizes', '(min-width: 1248px) 1248px, 100vw');
+            l.href = '/assets/images/dusk.webp';
             document.head.appendChild(l);
           }
         } catch (e) {}

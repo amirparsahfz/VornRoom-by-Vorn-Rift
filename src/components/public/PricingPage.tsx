@@ -97,7 +97,7 @@ export const PricingPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth }
         <div className="space-y-2 max-w-2xl">
           <div className="text-xs font-semibold text-[var(--vr-accent)]">{isFa ? 'تعرفه‌ها' : 'Pricing'}</div>
           <h1 className="vr-hero-title">
-            {isFa ? 'قیمت شفاف؛ بدون ستاره، بدون پاورقی' : 'Clear pricing, with nothing in fine print'}
+            {isFa ? 'پلن مناسب کلاس شما' : 'Plans for your classroom'}
           </h1>
           <p className="text-sm text-[var(--vr-muted)]">{t.capacityLimitNote}</p>
         </div>
@@ -211,7 +211,7 @@ export const PricingPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth }
                     <h2 className="text-base font-bold text-[var(--vr-ink)]">{isFa ? plan.nameFa : plan.nameEn}</h2>
                     <p className="text-xs text-[var(--vr-muted)]">{isFa ? plan.targetFa : plan.targetEn}</p>
                   </div>
-                  <div className="text-base font-bold tabular-nums text-[var(--vr-primary)] dark:text-[var(--vr-peach)] shrink-0">
+                  <div className="text-base font-bold tabular-nums text-[var(--vr-primary)] dark:text-[var(--vr-peach)]">
                     {formatToman(planPrice(plan), locale)}
                   </div>
                 </div>

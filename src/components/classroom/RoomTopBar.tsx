@@ -106,7 +106,7 @@ export const RoomTopBar: React.FC<RoomTopBarProps> = React.memo(
 
     return (
       <>
-        <header className="relative z-30 min-h-[50px] pt-safe shrink-0 px-2.5 sm:px-4 border-b border-[var(--meeting-border)] bg-[var(--meeting-surface)]/95 flex items-center justify-between gap-2 text-[var(--meeting-text)]">
+        <header className="room-heading relative z-30 min-h-[58px] pt-safe shrink-0 px-2.5 sm:px-4 border-b border-[var(--meeting-border)] bg-[var(--meeting-surface)]/95 flex items-center justify-between gap-2 text-[var(--meeting-text)]">
           {/* Identity & Live Metadata */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <VornLogoIcon size="xs" />
@@ -336,7 +336,7 @@ export const RoomTopBar: React.FC<RoomTopBarProps> = React.memo(
               variant="secondary"
               size="xs"
               className="hidden lg:inline-flex h-8"
-              aria-label="Language"
+              aria-label={isFa ? 'EN · English' : 'فا · فارسی'}
               onClick={onToggleLocale}
             >
               <Globe className="w-3.5 h-3.5 lg:me-1" />

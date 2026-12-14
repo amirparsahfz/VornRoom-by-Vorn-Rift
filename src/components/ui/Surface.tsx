@@ -55,7 +55,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   tone = 'neutral',
   className = '',
 }) => (
-  <Card padding="md" className={`flex flex-col justify-between gap-2 min-w-0 ${className}`}>
+  <Card padding="md" className={`vr-metric flex flex-col justify-between gap-2 min-w-0 ${className}`}>
     <div className="flex items-start justify-between gap-2">
       <span className="text-xs font-medium text-[var(--vr-muted)] truncate">{label}</span>
       {icon && (
@@ -88,7 +88,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   breadcrumbs,
   className = '',
 }) => (
-  <header className={`flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-[var(--vr-border)] pb-4 ${className}`}>
+  <header className={`workspace-title flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-[var(--vr-border)] pb-4 ${className}`}>
     <div className="min-w-0 space-y-1">
       {breadcrumbs}
       {eyebrow && <div className="text-xs font-semibold text-[var(--vr-accent)]">{eyebrow}</div>}
@@ -236,7 +236,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   className = '',
 }) => (
   <div
-    className={`rounded-[var(--vr-radius-lg)] border border-dashed border-[var(--vr-border-strong)] bg-[var(--vr-surface)] px-5 py-10 text-center flex flex-col items-center justify-center gap-2.5 ${className}`}
+    className={`vr-empty rounded-[var(--vr-radius-lg)] border border-dashed border-[var(--vr-border-strong)] bg-[var(--vr-surface)] px-5 py-10 text-center flex flex-col items-center justify-center gap-2.5 ${className}`}
   >
     {icon && (
       <div className="w-10 h-10 rounded-[var(--vr-radius-md)] bg-[var(--vr-surface-subtle)] text-[var(--vr-muted)] inline-flex items-center justify-center">

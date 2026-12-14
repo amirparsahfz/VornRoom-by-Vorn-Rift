@@ -147,28 +147,28 @@ export const RoomControlBar: React.FC<RoomControlBarProps> = React.memo(
       .sort((a, b) => panelOrder.indexOf(a.id) - panelOrder.indexOf(b.id));
 
     const dockBtnBase =
-      'min-h-[44px] h-11 rounded-full md:rounded-[14px] inline-flex items-center justify-center gap-2 text-xs font-medium cursor-pointer transition-colors shrink-0 border select-none active:scale-[0.98]';
+      'min-h-[44px] h-11 rounded-full items-center justify-center gap-2 text-xs font-medium cursor-pointer transition-colors shrink-0 border select-none active:scale-[0.98]';
 
     const neutralBtnCls =
       'bg-[var(--meeting-surface-elevated)] border-[var(--meeting-border)] text-[var(--meeting-text)] hover:bg-white/10';
     const activeVioletBtnCls =
       'bg-[var(--vornroom-primary)] border-[#D8B4FE]/35 text-white shadow-[0_0_18px_rgba(168,85,247,0.3)]';
     const dangerMediaBtnCls =
-      'bg-[#8D253B] border-[var(--meeting-danger)]/50 text-white hover:bg-[#A62B45]';
+      'bg-[#90354c] border-[var(--meeting-danger)]/50 text-white hover:bg-[#b03653]';
 
     return (
       <footer
         ref={barRef}
-        className="relative z-40 shrink-0 px-2 sm:px-5 pt-1.5 pb-safe border-t border-[var(--meeting-border)] bg-[var(--meeting-surface)]/95 flex items-center justify-center md:justify-between gap-2 text-[var(--meeting-text)]"
+        className="room-dock relative z-40 shrink-0 px-2 sm:px-5 pt-1.5 pb-safe border-t border-[var(--meeting-border)] bg-[var(--meeting-surface)]/95 flex items-center justify-center md:justify-between gap-2 text-[var(--meeting-text)]"
       >
         {/* Left/Center Primary Floating-Feel Dock Controls */}
         <div className="flex items-center justify-center gap-1.5 sm:gap-2 min-w-0 flex-1 md:flex-initial">
           <button
             type="button"
             onClick={onToggleMic}
-            aria-label={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
+            aria-label={isFa ? (micEnabled ? 'بی‌صدا کردن' : 'روشن کردن میکروفون') : (micEnabled ? 'Mute microphone' : 'Unmute microphone')}
             aria-pressed={micEnabled}
-            className={`${dockBtnBase} min-w-[44px] w-11 md:w-auto md:px-3.5 ${
+            className={`inline-flex ${dockBtnBase} min-w-[44px] w-11 md:w-auto md:px-3.5 ${
               micEnabled ? neutralBtnCls : dangerMediaBtnCls
             }`}
           >
@@ -179,9 +179,9 @@ export const RoomControlBar: React.FC<RoomControlBarProps> = React.memo(
           <button
             type="button"
             onClick={onToggleCam}
-            aria-label={camEnabled ? 'Turn off camera' : 'Turn on camera'}
+            aria-label={isFa ? (camEnabled ? 'خاموش کردن دوربین' : 'روشن کردن دوربین') : (camEnabled ? 'Turn off camera' : 'Turn on camera')}
             aria-pressed={camEnabled && !audioOnly}
-            className={`${dockBtnBase} min-w-[44px] w-11 md:w-auto md:px-3.5 ${
+            className={`inline-flex ${dockBtnBase} min-w-[44px] w-11 md:w-auto md:px-3.5 ${
               camEnabled && !audioOnly ? neutralBtnCls : dangerMediaBtnCls
             }`}
           >
@@ -197,7 +197,7 @@ export const RoomControlBar: React.FC<RoomControlBarProps> = React.memo(
               onClick={onToggleScreenShare}
               aria-label={screenSharing ? (isFa ? 'توقف اشتراک صفحه' : 'Stop screen share') : isFa ? 'اشتراک صفحه' : 'Share screen'}
               aria-pressed={screenSharing}
-              className={`${dockBtnBase} min-w-[44px] w-11 md:w-auto md:px-3.5 ${
+              className={`inline-flex ${dockBtnBase} min-w-[44px] w-11 md:w-auto md:px-3.5 ${
                 screenSharing ? activeVioletBtnCls : neutralBtnCls
               }`}
             >
@@ -264,7 +264,7 @@ export const RoomControlBar: React.FC<RoomControlBarProps> = React.memo(
                 aria-label={isFa ? 'پرسش و نظرسنجی' : 'Engage'}
                 aria-expanded={openMenu === 'comms'}
                 onClick={() => setOpenMenu((cur) => (cur === 'comms' ? null : 'comms'))}
-                className={`${dockBtnBase} min-w-[44px] px-3 ${
+                className={`inline-flex ${dockBtnBase} min-w-[44px] px-3 ${
                   commsActive && sidePanel !== 'chat' ? activeVioletBtnCls : neutralBtnCls
                 }`}
               >
@@ -307,7 +307,7 @@ export const RoomControlBar: React.FC<RoomControlBarProps> = React.memo(
               aria-label={isFa ? 'گزینه‌های بیشتر' : 'More controls'}
               aria-expanded={openMenu === 'more'}
               onClick={() => setOpenMenu((cur) => (cur === 'more' ? null : 'more'))}
-              className={`${dockBtnBase} min-w-[44px] w-11 px-0 ${openMenu === 'more' ? activeVioletBtnCls : neutralBtnCls}`}
+              className={`inline-flex ${dockBtnBase} min-w-[44px] w-11 px-0 ${openMenu === 'more' ? activeVioletBtnCls : neutralBtnCls}`}
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
@@ -335,7 +335,7 @@ export const RoomControlBar: React.FC<RoomControlBarProps> = React.memo(
                   </div>
 
                   {canReactions && (
-                    <div className="flex items-center justify-between gap-1 pb-2 border-b border-[var(--meeting-border)]">
+                    <div className="flex flex-wrap items-center justify-between gap-1 pb-2 border-b border-[var(--meeting-border)]">
                       {['👏', '👍', '❤️', '🔥', '🎉', '❓'].map((emoji) => (
                         <button
                           key={emoji}
@@ -540,7 +540,7 @@ export const RoomControlBar: React.FC<RoomControlBarProps> = React.memo(
             type="button"
             onClick={onLeaveRoom}
             aria-label={t.leaveRoom}
-            className={`${dockBtnBase} min-w-[44px] px-3.5 sm:px-4 bg-[var(--meeting-danger)] border-[#FB7185]/40 text-white hover:brightness-110`}
+            className={`inline-flex ${dockBtnBase} min-w-[44px] px-3.5 sm:px-4 bg-[var(--meeting-danger)] border-[#FB7185]/40 text-white hover:brightness-110`}
           >
             <LogOut className="w-4 h-4 shrink-0" />
             <span className="hidden xl:inline">{t.leaveRoom}</span>

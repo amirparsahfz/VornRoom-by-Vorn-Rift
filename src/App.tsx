@@ -65,10 +65,18 @@ const RouteFallback: React.FC = () => {
 
 const AppRouter: React.FC = () => {
   const { locale, route, navigate, firebaseUser, isGuest, authLoading, organizations, ensureAuth, signOut } = useApp();
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const isFa = locale === 'fa';
   const openAuth = () => {
+    setAuthTab('login');
     ensureAuth();
+    setAuthModalOpen(true);
+  };
+
+  const startFree = () => {
+    ensureAuth();
+    setAuthTab('register');
     setAuthModalOpen(true);
   };
 
@@ -85,16 +93,16 @@ const AppRouter: React.FC = () => {
     const sessionId = segments[0] || '';
     if (!sessionId || segments.length > 1) {
       return (
-        <PublicLayout onOpenAuth={openAuth}>
+        <PublicLayout onOpenAuth={openAuth} onStartFree={startFree}>
           <NotFoundPage onOpenAuth={openAuth} />
-          {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
+          {authModalOpen && <AuthModal defaultTab={authTab} open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
         </PublicLayout>
       );
     }
     return (
       <>
         <LiveRoom key={sessionId} sessionId={sessionId} onOpenAuth={openAuth} />
-        {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
+        {authModalOpen && <AuthModal defaultTab={authTab} open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
       </>
     );
   }
@@ -104,7 +112,7 @@ const AppRouter: React.FC = () => {
 
     if (!firebaseUser || isGuest) {
       return (
-        <PublicLayout onOpenAuth={openAuth}>
+        <PublicLayout onOpenAuth={openAuth} onStartFree={startFree}>
           <div className="vr-container py-14 sm:py-20">
             <Card padding="lg" className="max-w-xl space-y-4">
               <div className="text-xs font-semibold text-[var(--vr-accent)]">{isFa ? 'داشبورد' : 'Dashboard'}</div>
@@ -141,7 +149,7 @@ const AppRouter: React.FC = () => {
               </div>
             </Card>
           </div>
-          {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
+          {authModalOpen && <AuthModal defaultTab={authTab} open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
         </PublicLayout>
       );
     }
@@ -156,7 +164,7 @@ const AppRouter: React.FC = () => {
   const renderPublicPage = () => {
     switch (pathname) {
       case '/':
-        return <HomePage onOpenAuth={openAuth} />;
+        return <HomePage onOpenAuth={startFree} />;
       case '/classes':
         return <ClassesPage onOpenAuth={openAuth} />;
       case '/webinars':
@@ -173,9 +181,9 @@ const AppRouter: React.FC = () => {
   };
 
   return (
-    <PublicLayout onOpenAuth={openAuth}>
+    <PublicLayout onOpenAuth={openAuth} onStartFree={startFree}>
       {renderPublicPage()}
-      {authModalOpen && <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
+      {authModalOpen && <AuthModal defaultTab={authTab} open={authModalOpen} onClose={() => setAuthModalOpen(false)} />}
     </PublicLayout>
   );
 };

@@ -92,6 +92,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, defaultTab 
   const allowGuest = platformConfig?.registration.allowGuestMode ?? true;
   const allowGoogle = platformConfig?.registration.allowOptionalGoogleOAuth ?? true;
 
+  React.useEffect(() => {
+    if (tab === 'register' && !allowReg) setTab('login');
+  }, [tab, allowReg]);
+
   const strength = useMemo(() => getPasswordStrengthClient(regPassword, minPwLen), [regPassword, minPwLen]);
 
   const resetMessages = () => {
@@ -691,7 +695,7 @@ export const WorkspaceOnboarding: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-4 pt-safe pb-safe">
+    <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] flex items-center justify-center p-4 pt-safe pb-safe">
       <Card variant="elevated" padding="lg" className="w-full max-w-lg space-y-6">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-2">

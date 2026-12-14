@@ -307,11 +307,11 @@ export const WebinarsPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth 
       <header className="max-w-3xl space-y-4">
         <div className="text-xs font-semibold text-[var(--vr-accent)]">{isFa ? 'بلیط‌فروشی آنلاین' : 'Online ticketing'}</div>
         <h1 className="vr-hero-title">
-          {isFa ? 'جلسه‌ی دلخواهت رو پیدا کن، بلیطت رو بگیر' : 'Pick a live session, claim your pass'}
+          {isFa ? 'وبینار بعدی خود را پیدا کنید' : 'Find your next webinar'}
         </h1>
         <p className="text-sm sm:text-base text-[var(--vr-muted)] leading-relaxed max-w-2xl">
           {isFa
-            ? 'بلیط رایگان یا پولی، با کد تخفیف. آخرش هم یه کد ورود مخصوص خودت می‌گیری که هر وقت خواستی باهاش برمی‌گردی تو اتاق.'
+            ? 'رویداد را انتخاب کنید، بلیط بگیرید و با کد اختصاصی خود وارد وبینار شوید.'
             : 'Free or paid tiers, promo codes, and a personal pass code you can use anytime to enter the live room.'}
         </p>
         <div>

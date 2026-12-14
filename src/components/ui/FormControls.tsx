@@ -19,24 +19,29 @@ export const FormField: React.FC<FormFieldProps> = ({
   htmlFor,
   className = '',
   children,
-}) => (
-  <div className={`space-y-1.5 ${className}`}>
-    {label && (
-      <label htmlFor={htmlFor} className="block text-xs font-semibold text-[var(--vr-ink-soft)]">
-        {label}
-        {required && <span className="text-[var(--vr-danger)] ms-1" aria-hidden="true">*</span>}
-      </label>
-    )}
-    {children}
-    {error ? (
-      <p className="text-[11px] font-medium text-[var(--vr-danger)]" role="alert">
-        {error}
-      </p>
-    ) : hint ? (
-      <p className="text-[11px] text-[var(--vr-muted)]">{hint}</p>
-    ) : null}
-  </div>
-);
+}) => {
+  const fieldId = useId();
+  const control = React.isValidElement<{id?: string}>(children) ? children : null;
+  const id = htmlFor ?? control?.props.id ?? fieldId;
+  return (
+    <div className={`space-y-1.5 ${className}`}>
+      {label && (
+        <label htmlFor={id} className="block text-xs font-semibold text-[var(--vr-ink-soft)]">
+          {label}
+          {required && <span className="text-[var(--vr-danger)] ms-1" aria-hidden="true">*</span>}
+        </label>
+      )}
+      {control && control.type !== React.Fragment ? React.cloneElement(control, {id}) : children}
+      {error ? (
+        <p className="text-[11px] font-medium text-[var(--vr-danger)]" role="alert">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="text-[11px] text-[var(--vr-muted)]">{hint}</p>
+      ) : null}
+    </div>
+  );
+};
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   hasError?: boolean;
@@ -70,7 +75,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
   ({ toggleLabel = 'Toggle password visibility', className = '', ...rest }, ref) => {
     const [visible, setVisible] = useState(false);
     return (
-      <div className="relative">
+      <div className="relative" dir={rest.dir}>
         <Input
           ref={ref}
           type={visible ? 'text' : 'password'}
@@ -81,6 +86,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
           type="button"
           onClick={() => setVisible((v) => !v)}
           aria-label={toggleLabel}
+          aria-pressed={visible}
           className="absolute inset-y-0 end-0 px-3 inline-flex items-center justify-center text-[var(--vr-muted)] hover:text-[var(--vr-ink)] cursor-pointer"
         >
           {visible ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
@@ -108,6 +114,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
         <Input
           ref={ref}
           type="search"
+          aria-label={rest.placeholder}
           value={value}
           className={`ps-9 ${hasValue && onClear ? 'pe-9' : ''} ${className}`}
           {...rest}

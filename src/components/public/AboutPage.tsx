@@ -38,7 +38,7 @@ export const AboutPage: React.FC = () => {
             <span className="font-vorn-wordmark text-4xl leading-none">VornRoom</span>
           </div>
           <h1 className="vr-hero-title">
-            {isFa ? 'هر چی اینجا می‌خونی، همون چیزیه که تو اتاق اتفاق می‌افته' : 'What the page promises is what the room does'}
+            {isFa ? 'جایی برای یاد گرفتن با هم' : 'A place to learn together'}
           </h1>
           <div className="space-y-3 text-sm sm:text-base text-[var(--vr-muted)] leading-relaxed">
             <p>

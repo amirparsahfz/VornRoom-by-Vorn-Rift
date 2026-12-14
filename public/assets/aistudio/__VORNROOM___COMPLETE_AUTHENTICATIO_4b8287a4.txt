@@ -1,0 +1,1166 @@
+# VORNROOM — COMPLETE AUTHENTICATION SYSTEM & SUPER ADMIN CONTROL CENTER
+## MASTER IMPLEMENTATION PROMPT FOR GEMINI 4 HYDROGEN
+
+You are acting as a Principal Software Architect, Senior Backend Engineer, Senior Full-Stack Developer, Database Architect, SaaS Security Engineer, and Enterprise Admin Dashboard Designer.
+
+Your mission is to extend the existing VornRoom platform by implementing two major systems:
+
+1. A complete, independent authentication and account management system.
+2. A comprehensive global Super Admin Control Center with centralized control over the entire VornRoom platform.
+
+This is an implementation task.
+
+You must inspect and modify the existing codebase directly.
+
+Do not create a disconnected demonstration, fake admin dashboard, or static UI prototype.
+
+All features must be connected to the real backend, database, authorization layer, and existing application architecture.
+
+---
+
+# PART 1 — CORE PROJECT REQUIREMENTS
+
+Product: VornRoom
+
+Parent Brand: Vorn-Rift
+
+Primary Market: Iran
+
+Default Language: Persian
+
+Layout Direction: RTL
+
+Design System: Frosted Violet
+
+Supported Themes:
+- Light Mode
+- Dark Mode
+- Automatic Theme
+
+The new interfaces must follow the existing VornRoom design system:
+
+- Premium glassmorphism.
+- Soft rounded corners.
+- Refined shadows.
+- Blue and violet accents.
+- Professional typography.
+- Responsive layouts.
+- Clear information hierarchy.
+
+Do not create an unrelated visual design.
+
+Preserve all existing product functionality.
+
+---
+
+# PART 2 — INDEPENDENT AUTHENTICATION SYSTEM
+
+## 2.1 Remove Mandatory Third-Party Authentication
+
+VornRoom must have its own native authentication system.
+
+Users must be able to register and log in without connecting to:
+
+- Google OAuth.
+- Facebook Login.
+- External identity providers.
+- SMS gateways.
+- Email verification services.
+- Third-party authentication services.
+
+Do not make any external identity provider a mandatory requirement.
+
+Use the existing backend and internal database for persistent user accounts.
+
+The account creation process must work independently of all optional external integrations.
+
+## 2.2 Registration
+
+Build a complete registration experience.
+
+Required fields for a permanent account:
+
+- Username.
+- Password.
+- Password confirmation.
+
+Optional profile information:
+
+- Display name.
+- First name.
+- Last name.
+- Email.
+- Phone number.
+- Profile image.
+
+Requirements:
+
+- Username uniqueness validation.
+- Secure password hashing using Argon2id or an appropriate secure alternative.
+- Server-side validation.
+- Password strength feedback.
+- Duplicate account prevention.
+- Clear error messages.
+- Secure session creation.
+- Automatic login after successful registration, subject to account policies.
+
+Email and phone number must not be mandatory for basic local account creation.
+
+Do not require OTP or external verification for the basic account creation flow.
+
+## 2.3 Login
+
+Support:
+
+- Username and password.
+- Remember me.
+- Session management.
+- Logout.
+- Logout from all devices.
+- Password change.
+- Password reset through available secure recovery mechanisms.
+- Account status validation.
+- Login attempt throttling.
+- Temporary account lockout when appropriate.
+
+Do not implement insecure password storage.
+
+Never expose password hashes or credentials in API responses.
+
+## 2.4 Guest Mode
+
+Implement an optional Guest Mode.
+
+A visitor must be able to enter a limited demonstration environment without registering or connecting any external service.
+
+Guest access must have clearly defined limitations:
+
+- No permanent account.
+- No administrative access.
+- No access to private organizations.
+- No access to sensitive user information.
+- No permanent billing privileges.
+- No ability to modify platform-wide settings.
+- No unrestricted creation of persistent resources.
+
+Guest sessions must expire automatically.
+
+Guest sessions must not bypass authentication or authorization checks.
+
+Do not allow an empty username and empty password to authenticate as a permanent user.
+
+## 2.5 Account Management
+
+Implement:
+
+- Edit profile.
+- Change username with appropriate validation.
+- Change password.
+- Profile image management.
+- Account preferences.
+- Theme preference.
+- Language preference.
+- Active sessions.
+- Device/session history.
+- Account deactivation.
+- Account deletion according to retention and legal requirements.
+
+---
+
+# PART 3 — ROLE-BASED ACCESS CONTROL
+
+Create a complete role and permission architecture.
+
+The initial system should support these roles:
+
+1. SUPER_ADMIN
+2. PLATFORM_ADMIN
+3. SUPPORT_ADMIN
+4. ORGANIZATION_OWNER
+5. ORGANIZATION_ADMIN
+6. ORGANIZATION_MANAGER
+7. INSTRUCTOR
+8. ASSISTANT
+9. PARTICIPANT
+10. GUEST
+
+The role architecture must support custom roles and permissions where appropriate.
+
+## Permission Requirements
+
+Implement granular permissions such as:
+
+- users.view
+- users.create
+- users.update
+- users.suspend
+- users.delete
+- organizations.view
+- organizations.create
+- organizations.update
+- organizations.suspend
+- subscriptions.view
+- subscriptions.manage
+- pricing.manage
+- payments.view
+- payments.refund
+- meetings.manage
+- webinars.manage
+- classrooms.manage
+- analytics.view
+- settings.manage
+- security.audit
+- admin.manage
+
+Super Admin must have full platform-level authority.
+
+Organization administrators must only control their own organizations.
+
+Support administrators must only access the minimum resources required for their assigned duties.
+
+CRITICAL:
+
+Authorization must be enforced on the backend.
+
+Do not rely only on frontend visibility or hidden buttons.
+
+Every sensitive operation must validate the acting user's role and permissions on the server.
+
+Implement tenant isolation so one organization cannot access another organization's private information.
+
+---
+
+# PART 4 — SUPER ADMIN CONTROL CENTER
+
+Build a dedicated global administration application.
+
+Suggested route:
+
+/super-admin
+
+This route must be accessible only to properly authorized Super Admin accounts.
+
+Do not expose Super Admin functionality to normal users.
+
+The interface must be a complete management environment, not a single dashboard page.
+
+## 4.1 Super Admin Overview Dashboard
+
+Display:
+
+- Total registered users.
+- Active users.
+- Suspended users.
+- New registrations.
+- Total organizations.
+- Active organizations.
+- Suspended organizations.
+- Total classrooms.
+- Total webinars.
+- Total meetings.
+- Active live sessions.
+- Total subscriptions.
+- Free plan users.
+- Paid plan users.
+- Monthly recurring revenue, where applicable.
+- Total recorded payments.
+- Failed payment attempts.
+- Storage consumption.
+- Media usage.
+- Platform health.
+- Recent administrator actions.
+- Recent security events.
+
+Provide:
+
+- Date filters.
+- Search and filtering.
+- Interactive charts.
+- Time-range selection.
+- Exportable reports.
+
+Do not use hardcoded numbers.
+
+Every metric must come from real database records or actual infrastructure measurements.
+
+Clearly distinguish estimated, unavailable, and measured values.
+
+## 4.2 Global User Management
+
+Create a full user management module.
+
+The Super Admin must be able to:
+
+- View all registered users.
+- Search by username.
+- Search by display name.
+- Search by email.
+- Search by phone number.
+- Filter by registration date.
+- Filter by account status.
+- Filter by role.
+- Filter by organization.
+- Filter by subscription.
+- Filter by activity.
+- View user profiles.
+- Edit allowed profile fields.
+- Assign roles.
+- Revoke roles.
+- Suspend accounts.
+- Reactivate accounts.
+- Delete accounts where legally permitted.
+- View account creation date.
+- View last login.
+- View active sessions.
+- View organization memberships.
+- View subscription history.
+- View relevant activity history.
+- Add internal administrative notes.
+
+Support:
+
+- Bulk user selection.
+- Bulk suspension.
+- Bulk role changes.
+- Bulk organization assignment.
+- Safe bulk deletion with explicit confirmation.
+
+All actions must be recorded in the audit log.
+
+## 4.3 User Security Management
+
+Implement administrative security controls:
+
+- Force logout.
+- Revoke all active sessions.
+- Require password change on next login.
+- Temporarily lock an account.
+- Investigate suspicious login activity.
+- Review failed login attempts.
+- Review active sessions.
+- Review recent account security events.
+
+Never display a user's current password.
+
+Never allow Super Admin to retrieve password hashes for display.
+
+Use secure reset flows instead of exposing credentials.
+
+## 4.4 Organization Management
+
+The Super Admin must be able to manage every organization.
+
+Features:
+
+- List all organizations.
+- Search organizations.
+- Create organizations.
+- Edit organization profiles.
+- Suspend organizations.
+- Reactivate organizations.
+- Archive organizations.
+- View organization owners.
+- View members.
+- View active members.
+- View instructors.
+- View assistants.
+- View organization administrators.
+- View organization usage.
+- View event statistics.
+- View subscription information.
+- View storage consumption.
+- View account activity.
+- Set organization limits.
+- Assign subscription plans.
+- Apply discounts.
+- Set custom organization limits.
+
+Organization profile fields should include:
+
+- Organization name.
+- Unique slug.
+- Description.
+- Logo.
+- Owner.
+- Registration date.
+- Status.
+- Subscription.
+- Member count.
+- Usage limits.
+- Internal notes.
+
+Maintain strict tenant data isolation.
+
+## 4.5 Organization Control
+
+Allow Super Admin to:
+
+- Increase or decrease member limits.
+- Change event capacity limits.
+- Change permitted feature access.
+- Set temporary restrictions.
+- Assign or revoke organization privileges.
+- Suspend event creation.
+- Suspend access to selected services.
+- Change organization subscription.
+- Extend subscription expiration.
+- Apply a promotional period.
+
+All restrictions must be reversible and auditable.
+
+---
+
+# PART 5 — PRICING AND SUBSCRIPTION CONTROL
+
+This is a core business requirement.
+
+Create a complete pricing and subscription management module.
+
+## 5.1 Plan Management
+
+Super Admin must be able to:
+
+- Create subscription plans.
+- Edit subscription plans.
+- Activate and deactivate plans.
+- Archive plans.
+- Set plan descriptions.
+- Set monthly prices.
+- Set yearly prices.
+- Set currency.
+- Set introductory pricing.
+- Set promotional pricing.
+- Configure discounts.
+- Set plan limits.
+- Configure included features.
+- Configure add-ons.
+
+Example initial plans:
+
+**Free**
+- Limited concurrent participants.
+- Limited number of events.
+- Basic meeting tools.
+- Limited storage.
+- Standard support.
+
+**Pro**
+- Higher participant capacity.
+- More events.
+- Advanced classroom tools.
+- Recording options.
+- Extended storage.
+- Additional management features.
+
+**Business**
+- Organization management.
+- Advanced permissions.
+- Higher usage limits.
+- Enhanced reporting.
+- Organization-level controls.
+
+**Enterprise**
+- Custom limits.
+- Custom commercial agreements.
+- Advanced administration.
+- Dedicated options when actually supported.
+
+These are example initial plans, not fixed commercial commitments.
+
+All values must be configurable from Super Admin.
+
+## 5.2 Pricing Configuration
+
+Allow administrators to control:
+
+- Monthly price.
+- Annual price.
+- Free trial duration.
+- Participant limits.
+- Concurrent event limits.
+- Maximum rooms.
+- Recording storage.
+- Recording permissions.
+- AI feature permissions.
+- Organization member limits.
+- API access.
+- Webhook access.
+- Feature flags.
+- Usage quotas.
+
+Changing prices must not silently alter historical invoices.
+
+Use versioned plan pricing or preserve historical subscription price snapshots.
+
+## 5.3 Subscription Management
+
+Provide:
+
+- Active subscriptions.
+- Pending subscriptions.
+- Expired subscriptions.
+- Canceled subscriptions.
+- Trial subscriptions.
+- Suspended subscriptions.
+- Subscription history.
+
+Allow authorized admins to:
+
+- Change subscription plan.
+- Extend expiration.
+- Activate a trial.
+- Cancel a subscription.
+- Suspend a subscription.
+- Apply a discount.
+- Grant promotional access.
+- Override specific limits.
+- View invoices.
+- View related payment events.
+
+Every adjustment must be logged.
+
+## 5.4 Discount and Coupon Management
+
+Implement:
+
+- Coupon creation.
+- Percentage discounts.
+- Fixed discounts.
+- Start and expiration dates.
+- Usage limits.
+- Per-user limits.
+- Per-organization limits.
+- Plan restrictions.
+- Active/inactive status.
+- Coupon usage history.
+
+Validate all coupon conditions on the backend.
+
+---
+
+# PART 6 — PAYMENT AND FINANCIAL MANAGEMENT
+
+Build a payment administration module that integrates with the existing payment architecture.
+
+The system must support a configurable payment-provider integration architecture.
+
+For Iran, allow a compatible payment gateway to be configured in the future.
+
+Do not hardcode a specific gateway.
+
+Features:
+
+- Transaction list.
+- Payment status.
+- Successful payments.
+- Failed payments.
+- Pending payments.
+- Refund records.
+- Invoice management.
+- Subscription payments.
+- Coupon adjustments.
+- Payment reference identifiers.
+- Payment timestamps.
+- User and organization associations.
+- Revenue reports.
+
+Implement refund capabilities only when the connected payment provider supports them.
+
+Do not invent successful transactions.
+
+Do not mark payments as successful based only on a browser-side callback.
+
+Verify payment status using trusted server-side mechanisms.
+
+Support financial exports with appropriate access controls.
+
+---
+
+# PART 7 — GLOBAL EVENT AND LIVE SESSION MANAGEMENT
+
+Create a global event management module.
+
+Super Admin should be able to view:
+
+- All classrooms.
+- All webinars.
+- All meetings.
+- Currently active sessions.
+- Scheduled or upcoming sessions if scheduling exists.
+- Completed events.
+- Canceled events.
+- Event ownership.
+- Participant counts.
+- Organization associations.
+- Usage information.
+
+Provide administrative controls for:
+
+- Investigating reported events.
+- Suspending abusive events.
+- Terminating an event when authorized and necessary.
+- Reviewing relevant event metadata.
+- Reviewing audit records.
+
+Do not expose private meeting content, recordings, or chat messages unnecessarily.
+
+Sensitive content access must require a legitimate support or security purpose and an explicit authorization.
+
+Record every exceptional access.
+
+---
+
+# PART 8 — GLOBAL PLATFORM SETTINGS
+
+Create a comprehensive configuration module.
+
+Allow authorized Super Admins to manage:
+
+## Platform Identity
+
+- Product name.
+- Platform description.
+- Logo configuration.
+- Favicon.
+- Website metadata.
+- Support contact information.
+- Default theme.
+- Default language.
+
+## Registration Settings
+
+- Enable or disable registration.
+- Enable or disable Guest Mode.
+- Allow or disallow specific account creation methods.
+- Configure username rules.
+- Configure password policy.
+- Set session expiration policy.
+- Configure account lockout thresholds.
+
+## Platform Limits
+
+- Maximum participants per event.
+- Default event limits.
+- Organization limits.
+- Storage limits.
+- Concurrent session limits.
+- Usage quotas.
+- API rate limits.
+
+Limits must respect the actual system architecture and infrastructure capacity.
+
+Do not advertise or enable limits that the media infrastructure cannot support.
+
+## Feature Management
+
+Create feature flags for:
+
+- New user registration.
+- Guest Mode.
+- AI features.
+- Recording.
+- Breakout rooms.
+- Advanced analytics.
+- API access.
+- Webhooks.
+- Organization features.
+- Promotional tools.
+
+Support global and plan-specific enablement.
+
+Feature flags must be enforced by the backend as well as the frontend.
+
+---
+
+# PART 9 — PLATFORM ANALYTICS
+
+Create global analytics for:
+
+- Daily active users.
+- Monthly active users.
+- New registrations.
+- User retention.
+- Organization growth.
+- Event creation.
+- Event completion.
+- Concurrent participants.
+- Free-to-paid conversion.
+- Subscription churn.
+- Revenue trends.
+- Storage usage.
+- API usage.
+- Service errors.
+
+Include:
+
+- Custom date ranges.
+- Charts.
+- Filters.
+- Export tools.
+- Historical comparisons.
+
+Respect data access permissions.
+
+Use actual data rather than fabricated statistics.
+
+---
+
+# PART 10 — NOTIFICATIONS AND ANNOUNCEMENTS
+
+Create an administration module for platform-wide announcements.
+
+Features:
+
+- Create announcement.
+- Edit announcement.
+- Schedule publication if scheduling is supported.
+- Set expiration.
+- Choose target audience.
+- Target all users.
+- Target specific organizations.
+- Target selected subscription plans.
+- Publish announcement.
+- Archive announcement.
+
+Notification channels should be extensible.
+
+Do not claim SMS or email delivery unless corresponding providers are configured.
+
+Provide in-app notifications as the initial self-contained option.
+
+---
+
+# PART 11 — SUPPORT AND USER MANAGEMENT TOOLS
+
+Create a support management section.
+
+Provide:
+
+- User support records.
+- Organization support records.
+- Internal admin notes.
+- Reported incidents.
+- Account-related issues.
+- Subscription inquiries.
+- Technical issues.
+- Support status.
+- Assigned administrator.
+- Priority.
+- Resolution notes.
+
+Implement a simple internal support workflow.
+
+Do not create fake external communication integrations.
+
+---
+
+# PART 12 — SECURITY AND ADMINISTRATOR ACCOUNT PROTECTION
+
+This is a critical system.
+
+The Super Admin Control Center contains the highest privileges in VornRoom.
+
+Implement strict security.
+
+Requirements:
+
+1. Strong password hashing.
+2. Secure session management.
+3. CSRF protection where applicable.
+4. XSS protection.
+5. Input validation.
+6. SQL injection prevention.
+7. Rate limiting.
+8. Secure cookie configuration.
+9. Authentication checks on sensitive endpoints.
+10. Server-side authorization.
+11. Secure administrative session expiration.
+12. Protection against privilege escalation.
+13. Protection against insecure direct object references.
+14. Audit logging.
+15. Secure secret management.
+
+Support MFA for Super Admin accounts where an authenticator mechanism can be configured without making ordinary user registration dependent on an external service.
+
+Do not expose sensitive environment variables.
+
+Do not store administrator passwords in frontend code.
+
+Do not create hardcoded universal administrator credentials.
+
+Do not implement hidden backdoors.
+
+Do not provide an undocumented endpoint that bypasses authentication.
+
+---
+
+# PART 13 — INITIAL SUPER ADMIN PROVISIONING
+
+Create a secure first-time installation process.
+
+The first Super Admin account must be provisioned securely.
+
+Preferred methods:
+
+- A protected CLI command.
+- A one-time installation setup procedure.
+- A secure deployment bootstrap process.
+
+The initial admin setup must:
+
+- Require a valid username.
+- Require a strong password.
+- Hash the password securely.
+- Prevent repeated unauthorized bootstrap operations.
+- Never use public default credentials.
+- Record the initial setup event.
+- Disable bootstrap functionality after successful initialization.
+
+If the application already has a secure administrative account, migrate or preserve it appropriately.
+
+Never silently reset an existing Super Admin password.
+
+---
+
+# PART 14 — ADMINISTRATIVE AUDIT LOG
+
+Implement a permanent, searchable audit log for all sensitive administrative actions.
+
+Record:
+
+- Acting administrator.
+- Action type.
+- Target user or organization.
+- Timestamp.
+- Request context.
+- Success or failure.
+- Relevant changes.
+- Reason, when required.
+
+Examples:
+
+- User suspended.
+- Organization created.
+- Plan price changed.
+- Subscription extended.
+- Admin role assigned.
+- Event terminated.
+- Platform feature disabled.
+- Payment refunded.
+- Admin session revoked.
+
+Audit logs must be protected against unauthorized modification.
+
+Do not store passwords, authentication tokens, or unnecessary sensitive data in logs.
+
+Provide filters and search.
+
+Use retention policies appropriate to the application's requirements.
+
+---
+
+# PART 15 — SUPER ADMIN USER INTERFACE
+
+Build a premium, modern Super Admin dashboard.
+
+Follow VornRoom's Frosted Violet design system.
+
+The default language must be Persian and layout direction must be RTL.
+
+Suggested navigation:
+
+1. Overview.
+2. Users.
+3. Organizations.
+4. Roles & Permissions.
+5. Subscriptions.
+6. Pricing & Plans.
+7. Payments.
+8. Coupons & Discounts.
+9. Live Events.
+10. Platform Analytics.
+11. Announcements.
+12. Support.
+13. Audit Logs.
+14. Security.
+15. Platform Settings.
+16. System Health.
+
+The layout should have:
+
+- Responsive sidebar.
+- Professional header.
+- Global search.
+- Notification area.
+- Admin profile menu.
+- Light/dark mode.
+- Clear data tables.
+- Search and filters.
+- Pagination.
+- Confirmation dialogs.
+- Meaningful empty states.
+- Loading states.
+- Error states.
+- Success feedback.
+
+Avoid overcrowding the dashboard.
+
+Sensitive actions must use clear confirmation flows.
+
+Destructive actions should require explicit confirmation and, where appropriate, additional verification.
+
+Do not expose administrative actions through decorative UI controls that do not actually work.
+
+---
+
+# PART 16 — SYSTEM HEALTH AND INFRASTRUCTURE MONITORING
+
+Create a platform health section.
+
+Where actual monitoring information is available, display:
+
+- Backend availability.
+- Database connectivity.
+- API response times.
+- Active connections.
+- Active live rooms.
+- Storage usage.
+- Error rates.
+- Queue health, if queues exist.
+- Media service status, if applicable.
+- Service dependency status.
+
+Clearly distinguish real measurements from unavailable metrics.
+
+Do not display fake server CPU, memory, storage, or network readings.
+
+Do not expose private infrastructure secrets or sensitive server information.
+
+Provide operational alerts for genuine service failures when supported.
+
+---
+
+# PART 17 — DATA MODEL AND BACKEND ARCHITECTURE
+
+Inspect the current database schema before designing additional entities.
+
+Extend the existing schema using versioned migrations.
+
+Do not duplicate existing user or organization tables.
+
+Use appropriate relational relationships.
+
+Potential entities include:
+
+- users
+- user_sessions
+- user_roles
+- roles
+- permissions
+- role_permissions
+- organizations
+- organization_members
+- organization_settings
+- subscription_plans
+- plan_features
+- subscriptions
+- subscription_history
+- price_versions
+- invoices
+- payments
+- refunds
+- coupons
+- coupon_redemptions
+- feature_flags
+- announcements
+- support_records
+- admin_audit_logs
+- security_events
+- platform_settings
+
+These are logical suggestions.
+
+Reuse existing entities whenever possible.
+
+Implement:
+
+- Database constraints.
+- Unique identifiers.
+- Appropriate indexes.
+- Foreign-key relationships.
+- Tenant isolation.
+- Transactional operations.
+- Safe migrations.
+- Pagination.
+- Search optimization.
+
+Do not store unnecessary duplicated user data.
+
+---
+
+# PART 18 — CRITICAL ADMIN ACTION SAFETY
+
+Sensitive operations must be carefully protected.
+
+Examples:
+
+Deleting a user:
+- Explain the consequences.
+- Check ownership and organization dependencies.
+- Preserve necessary financial records.
+- Apply the appropriate deletion or anonymization policy.
+- Record the operation.
+
+Deleting an organization:
+- Check its users and subscriptions.
+- Handle active events safely.
+- Prevent accidental loss of financial records.
+- Require explicit confirmation.
+
+Changing a price:
+- Preserve historical pricing information.
+- Do not silently rewrite old invoices.
+- Apply the new price only according to the subscription rules.
+
+Suspending an organization:
+- Clearly define which services are affected.
+- Avoid accidental deletion of data.
+- Provide a reversible process.
+
+Refunding payments:
+- Verify actual payment records.
+- Use the supported payment gateway.
+- Record provider responses.
+- Never invent refund success.
+
+---
+
+# PART 19 — IMPLEMENTATION WORKFLOW
+
+Follow this sequence.
+
+PHASE 1 — PROJECT AUDIT
+
+Read the full existing application structure.
+
+Inspect:
+- Authentication.
+- Users.
+- Organizations.
+- Database.
+- Existing roles.
+- Subscription logic.
+- Payment integrations.
+- Routing.
+- API architecture.
+- Admin capabilities.
+
+PHASE 2 — SECURITY AND ARCHITECTURE PLAN
+
+Design:
+- Local authentication.
+- Guest access.
+- Role-based permissions.
+- Super Admin architecture.
+- Database migrations.
+- Administrative API endpoints.
+- Secure initial provisioning.
+
+Identify any conflicts with existing functionality.
+
+PHASE 3 — IMPLEMENTATION
+
+Implement the authentication system and Super Admin modules.
+
+Build real frontend and backend functionality.
+
+Do not stop at mockups.
+
+Use the existing infrastructure.
+
+PHASE 4 — TESTING
+
+Test:
+
+- Registration without third-party authentication.
+- Login.
+- Logout.
+- Password change.
+- Guest sessions.
+- Account restrictions.
+- Super Admin authentication.
+- Unauthorized access prevention.
+- Organization isolation.
+- User administration.
+- Subscription management.
+- Pricing changes.
+- Payment records.
+- Audit logs.
+- Mobile responsiveness.
+- RTL behavior.
+- Database migrations.
+
+PHASE 5 — SECURITY REVIEW
+
+Verify that:
+
+- Normal users cannot access Super Admin endpoints.
+- Organization admins cannot access other organizations.
+- Guests cannot access persistent administrative functions.
+- Privilege escalation is prevented.
+- Sensitive operations are logged.
+- Credentials are never exposed.
+- Administrative operations are protected server-side.
+
+PHASE 6 — FINAL REPORT
+
+Provide:
+
+1. Authentication features implemented.
+2. Guest Mode behavior.
+3. Super Admin routes.
+4. Super Admin modules.
+5. Database migrations.
+6. API endpoints created or modified.
+7. Role and permission architecture.
+8. Security protections.
+9. Testing results.
+10. Known limitations.
+11. Any missing infrastructure dependencies.
+
+Do not claim a feature is complete if it is only a frontend placeholder.
+
+---
+
+# FINAL ACCEPTANCE CRITERIA
+
+VornRoom must have:
+
+- Independent local registration.
+- Independent username/password login.
+- No mandatory external authentication provider.
+- Limited Guest Mode.
+- Secure Super Admin provisioning.
+- Complete global user management.
+- Complete organization management.
+- Configurable plans and pricing.
+- Subscription control.
+- Payment administration.
+- Role and permission management.
+- Global platform configuration.
+- Platform analytics.
+- Audit logs.
+- Security controls.
+- System health reporting.
+
+The result must be a real, secure, production-ready SaaS administration system.
+
+**Build VornRoom as a platform that its owner can genuinely control from one central administration environment.**
+
+Do not fake functionality.
+
+Do not bypass security.
+
+Do not break existing product features.
+
+Inspect, architect, implement, test, and document everything.

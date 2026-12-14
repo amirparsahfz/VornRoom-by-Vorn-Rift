@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, BarChart3, Layers, Radio, RefreshCw } from 'lucide-react';
+import { Activity, BarChart3, Building2, Wallet, Layers, Radio, RefreshCw } from 'lucide-react';
 import { formatDateTime, formatNumber, formatToman, type Locale } from '../../shared/i18n.ts';
 import {
   Card,
@@ -37,6 +37,9 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
   onDateToChange,
 }) => {
   const isFa = locale === 'fa';
+  const revenue = (amount: number) => amount === 0
+    ? (isFa ? '۰ تومان' : '0 Toman')
+    : formatToman(amount, locale);
 
   return (
     <div className="space-y-6">
@@ -44,27 +47,33 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
         title={isFa ? 'نمای کلی پلتفرم' : 'Platform Overview'}
         description={
           isFa
-            ? 'آمار واقعی ثبت‌نام‌ها، سازمان‌ها، درآمد و اتصالات زنده WebSocket'
-            : 'Real database counts, revenue, storage, and live WebSocket metrics'
+            ? 'روند ثبت‌نام، درآمد و فعالیت اتاق‌های زنده'
+            : 'Registrations, recurring revenue and live room activity'
         }
         actions={
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Input
-              inputSize="sm"
-              type="date"
-              aria-label={isFa ? 'از تاریخ' : 'From date'}
-              value={dateFrom}
-              onChange={(e) => onDateFromChange(e.target.value)}
-              className="w-36"
-            />
-            <Input
-              inputSize="sm"
-              type="date"
-              aria-label={isFa ? 'تا تاریخ' : 'To date'}
-              value={dateTo}
-              onChange={(e) => onDateToChange(e.target.value)}
-              className="w-36"
-            />
+          <div className="date-filter">
+            <label>
+              {isFa ? 'از تاریخ' : 'From'}
+              <Input
+                inputSize="sm"
+                type="date"
+                aria-label={isFa ? 'از تاریخ' : 'From date'}
+                value={dateFrom}
+                onChange={(e) => onDateFromChange(e.target.value)}
+                className="w-36"
+              />
+            </label>
+            <label>
+              {isFa ? 'تا تاریخ' : 'To'}
+              <Input
+                inputSize="sm"
+                type="date"
+                aria-label={isFa ? 'تا تاریخ' : 'To date'}
+                value={dateTo}
+                onChange={(e) => onDateToChange(e.target.value)}
+                className="w-36"
+              />
+            </label>
           </div>
         }
       />
@@ -89,12 +98,14 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
               hint={`${isFa ? 'فعال:' : 'Active:'} ${formatNumber(overview.metrics.activeOrganizations, locale)} · ${
                 isFa ? 'پولی:' : 'Paid:'
               } ${formatNumber(overview.metrics.paidOrganizations, locale)}`}
+              icon={<Building2 size={16} />}
               tone="info"
             />
             <MetricCard
               label={isFa ? 'درآمد ماهانه تکرارشونده (MRR)' : 'Monthly Recurring Revenue'}
-              value={formatToman(overview.metrics.mrrToman, locale)}
-              hint={`${isFa ? 'درآمد تاییدشده:' : 'Verified:'} ${formatToman(overview.metrics.verifiedRevenueToman, locale)}`}
+              value={revenue(overview.metrics.mrrToman)}
+              hint={`${isFa ? 'درآمد تاییدشده:' : 'Verified:'} ${revenue(overview.metrics.verifiedRevenueToman)}`}
+              icon={<Wallet size={16} />}
               tone="success"
             />
             <MetricCard
@@ -117,11 +128,11 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
                   : `Active Auth Sessions: ${overview.metrics.activeAuthSessions}`}
               </StatusBadge>
             </div>
-            <div className="h-44 flex items-end gap-1.5 sm:gap-2 pt-4">
+            <div className="activity-chart h-44 flex items-end gap-1.5 sm:gap-2 pt-4">
               {(() => {
                 const maxVal = Math.max(1, ...overview.dailyTrends.map((d: any) => d.users + d.sessions));
-                return overview.dailyTrends.map((d: any) => {
-                  const hPct = Math.round(((d.users + d.sessions) / maxVal) * 100);
+                return overview.dailyTrends.map((d: any, index: number) => {
+                  const hPct = ((d.users + d.sessions) / maxVal) * 100;
                   return (
                     <div
                       key={d.date}
@@ -130,11 +141,11 @@ export const OverviewModule: React.FC<OverviewModuleProps> = ({
                     >
                       <div className="w-full h-32 flex items-end">
                         <div
-                          style={{ height: `${Math.max(6, hPct)}%` }}
-                          className="w-full rounded-t-[4px] bg-[var(--vr-accent)] opacity-85 hover:opacity-100 transition-opacity"
+                          style={{ height: `${hPct}%` }}
+                          className="activity-bar w-full rounded-t-[4px] bg-[var(--vr-accent)] opacity-85 hover:opacity-100 transition-opacity"
                         />
                       </div>
-                      <span className="text-[10px] text-[var(--vr-muted)] font-mono-tabular truncate max-w-full">
+                      <span className={`text-[10px] text-[var(--vr-muted)] font-mono-tabular ${index % 3 ? 'invisible sm:visible' : ''}`}>
                         {d.date.slice(5)}
                       </span>
                     </div>

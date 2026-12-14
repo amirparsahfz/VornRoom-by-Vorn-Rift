@@ -58,7 +58,13 @@ const CLASS_STEPS = [
 ];
 
 export const ClassesPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth }) => {
-  const { locale, navigate, firebaseUser, isGuest } = useApp();
+  const { locale, navigate, firebaseUser, isGuest, route } = useApp();
+  React.useEffect(() => {
+    const step = new URLSearchParams(route.split('?')[1]).get('step');
+    if (step && CLASS_STEPS.some(item => item.anchor === step)) {
+      document.getElementById(step)?.scrollIntoView({ block: 'start' });
+    }
+  }, [route]);
   const isFa = locale === 'fa';
   const t = COPY[locale];
 
@@ -72,12 +78,12 @@ export const ClassesPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth }
       <header className="max-w-3xl space-y-3">
         <div className="text-xs font-semibold text-[var(--vr-accent)]">{isFa ? 'کلاس آنلاین' : 'Online classes'}</div>
         <h1 className="vr-hero-title">
-          {isFa ? 'از تست میکروفون تا گزارش حضور؛ یک کلاس زنده از اول تا آخر' : 'One live class, from mic check to attendance'}
+          {isFa ? 'کلاس شما در پنج قدم' : 'Your class in five steps'}
         </h1>
         <p className="text-sm sm:text-base text-[var(--vr-muted)] leading-relaxed max-w-2xl">
           {isFa
-            ? 'پنج قدمی که هر جلسه ازشون رد می‌شه. دقیقاً همون چیزی که تو برنامه می‌بینی، بدون تعارف و بدون حرف اضافه.'
-            : 'The five stages every session passes through, described exactly as the classroom behaves.'}
+            ? 'از بررسی میکروفون تا دریافت گزارش حضور، مراحل برگزاری کلاس را مرور کنید.'
+            : 'Walk through a session from the first mic check to the final attendance report.'}
         </p>
       </header>
 
@@ -108,49 +114,21 @@ export const ClassesPage: React.FC<{ onOpenAuth: () => void }> = ({ onOpenAuth }
         </aside>
 
         <div className="lg:col-span-9 space-y-6">
-          {CLASS_STEPS.map((step, idx) => (
-            <React.Fragment key={step.anchor}>
-              <Card id={step.anchor} padding="lg" className="scroll-mt-24 space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-mono-tabular font-bold text-[var(--vr-accent)]">{step.no}</span>
-                  <span className="text-[11px] font-medium text-[var(--vr-muted)]">
-                    {isFa ? step.metaFa : step.metaEn}
-                  </span>
-                </div>
-                <h2 className="text-base sm:text-lg font-bold text-[var(--vr-ink)]">
-                  {isFa ? step.titleFa : step.titleEn}
-                </h2>
-                <p className="text-sm text-[var(--vr-muted)] leading-relaxed">
-                  {isFa ? step.bodyFa : step.bodyEn}
-                </p>
-              </Card>
-
-              {idx === 1 && (
-                <figure className="space-y-2">
-                  <div className="overflow-hidden rounded-[var(--vr-radius-xl)] border border-[var(--vr-border)] bg-[var(--vr-surface-subtle)] aspect-[16/10]">
-                    <picture>
-                      <source
-                        type="image/webp"
-                        srcSet="/assets/images/usecase_online_class-480.webp 480w, /assets/images/usecase_online_class-800.webp 800w, /assets/images/usecase_online_class-1200.webp 1200w"
-                        sizes="(min-width: 1024px) 760px, 92vw"
-                      />
-                      <img
-                        src="/assets/images/usecase_online_class-1200.jpg"
-                        alt={isFa ? 'مدرس با قلم دیجیتال روی صفحه درس می‌ده' : 'Instructor teaching with a pen display'}
-                        width={1200}
-                        height={896}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover block"
-                      />
-                    </picture>
-                  </div>
-                  <figcaption className="text-xs text-[var(--vr-muted)]">
-                    {isFa ? 'یه کلاس زنده، وسط VornRoom' : 'A live class running inside VornRoom'}
-                  </figcaption>
-                </figure>
-              )}
-            </React.Fragment>
+          {CLASS_STEPS.map((step) => (
+            <Card key={step.anchor} id={step.anchor} padding="lg" className="scroll-mt-24 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-mono-tabular font-bold text-[var(--vr-accent)]">{step.no}</span>
+                <span className="text-[11px] font-medium text-[var(--vr-muted)]">
+                  {isFa ? step.metaFa : step.metaEn}
+                </span>
+              </div>
+              <h2 className="text-base sm:text-lg font-bold text-[var(--vr-ink)]">
+                {isFa ? step.titleFa : step.titleEn}
+              </h2>
+              <p className="text-sm text-[var(--vr-muted)] leading-relaxed">
+                {isFa ? step.bodyFa : step.bodyEn}
+              </p>
+            </Card>
           ))}
 
           <Card padding="lg" variant="subtle" className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

@@ -60,13 +60,15 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ref,
   ) => {
     const isDisabled = Boolean(disabled || loading);
+    const display = className.split(/\s+/).includes('hidden') ? '' : 'inline-flex';
     const sizeCls = iconOnly ? ICON_SIZE_CLASSES[size] : SIZE_CLASSES[size];
     return (
       <button
         ref={ref}
         type={type}
+        data-variant={variant}
         disabled={isDisabled}
-        className={`inline-flex items-center justify-center font-semibold whitespace-nowrap select-none cursor-pointer transition-[background-color,border-color,color,transform] duration-150 active:translate-y-[0.5px] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:translate-y-0 ${VARIANT_CLASSES[variant]} ${sizeCls} ${
+        className={`${display} items-center justify-center font-semibold whitespace-nowrap select-none cursor-pointer transition-[background-color,border-color,color,transform] duration-150 active:translate-y-[0.5px] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:translate-y-0 ${VARIANT_CLASSES[variant]} ${sizeCls} ${
           fullWidthMobile ? 'w-full sm:w-auto' : ''
         } ${className}`}
         {...rest}

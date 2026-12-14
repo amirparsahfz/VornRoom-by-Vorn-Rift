@@ -132,7 +132,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const renderSidebarContent = (isDrawer: boolean) => {
     const isMini = collapsed && !isDrawer;
     return (
-      <div className="flex flex-col h-full bg-[var(--vr-surface)]">
+      <div className="workspace-rail flex flex-col h-full bg-[var(--vr-surface)]">
         {/* Brand Header */}
         <div
           className={`flex items-center gap-2.5 h-14 border-b border-[var(--vr-border)] shrink-0 ${
@@ -283,7 +283,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex flex-col lg:flex-row">
+    <div className="workspace min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex flex-col lg:flex-row">
       {/* Desktop Sticky Sidebar */}
       <aside
         className={`hidden lg:flex flex-col shrink-0 border-e border-[var(--vr-border)] bg-[var(--vr-surface)] sticky top-0 h-[100dvh] transition-[width] duration-150 ${
@@ -313,7 +313,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Compact Top Bar (Mobile/Tablet Menu + Active Breadcrumb + Global Actions) */}
-        <header className="sticky top-0 z-30 min-h-14 py-1.5 pt-safe border-b border-[var(--vr-border)] bg-[var(--vr-surface)] px-3 sm:px-6 flex items-center justify-between gap-2 shrink-0">
+        <header className="workspace-bar sticky top-0 z-30 min-h-14 py-1.5 pt-safe border-b border-[var(--vr-border)] bg-[var(--vr-surface)] px-3 sm:px-6 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"

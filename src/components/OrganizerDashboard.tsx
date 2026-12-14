@@ -564,7 +564,7 @@ export const OrganizerDashboard: React.FC = () => {
       onNavigateHome={() => navigate('/')}
       topBarActions={
         <div className="flex items-center gap-2">
-          {hasCap(CAPABILITIES.SESSION_CREATE) && (
+          {tab !== 'sessions' && hasCap(CAPABILITIES.SESSION_CREATE) && (
             <Button
               variant="primary"
               size="sm"

@@ -1,32 +1,46 @@
 @import "tailwindcss";
+@import "./twilight.css";
+
+@font-face {
+  font-family: Vazirmatn;
+  src: url('/fonts/vazirmatn-arabic-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     /* VornRoom Unified SaaS Design Tokens — Light */
-    --vr-bg: #F7F5F0;
+    --vr-bg: #F6F7FC;
     --vr-surface: #FFFFFF;
-    --vr-surface-subtle: #F1EDE4;
+    --vr-surface-subtle: #EFF0F9;
     --vr-surface-elevated: #FFFFFF;
-    --vr-border: rgba(42, 21, 46, 0.11);
-    --vr-border-strong: rgba(42, 21, 46, 0.22);
+    --vr-border: rgba(33, 35, 74, 0.11);
+    --vr-border-strong: rgba(33, 35, 74, 0.22);
 
-    --vr-ink: #1F1222;
-    --vr-ink-soft: #432F46;
-    --vr-muted: #665468;
+    --vr-ink: #16172E;
+    --vr-ink-soft: #343650;
+    --vr-muted: #595D75;
 
-    --vr-primary: #502D55;
-    --vr-primary-hover: #3F2144;
+    --vr-primary: #6040CE;
+    --vr-primary-hover: #5030B9;
     --vr-primary-ink: #FFFFFF;
-    --vr-primary-soft: rgba(80, 45, 85, 0.09);
+    --vr-primary-soft: rgba(97, 67, 207, 0.09);
 
-    --vr-accent: #935073;
-    --vr-accent-hover: #7B3E5E;
-    --vr-accent-soft: rgba(147, 80, 115, 0.11);
+    --vr-accent: #6144CB;
+    --vr-accent-hover: #4E31AE;
+    --vr-accent-soft: rgba(95, 76, 200, 0.11);
 
     --vr-warm: #C88A5B;
     --vr-warm-soft: rgba(200, 138, 91, 0.14);
-    --vr-peach: #F6DBC0;
+    --vr-peach: #C7BBFF;
 
     --vr-success: #1F7A52;
     --vr-success-soft: rgba(31, 122, 82, 0.11);
@@ -38,21 +52,21 @@
     --vr-info-soft: rgba(40, 100, 168, 0.11);
 
     --vr-scrim: rgba(20, 11, 23, 0.54);
-    --vr-focus: #935073;
+    --vr-focus: #6144CB;
 
-    --vr-radius-sm: 6px;
-    --vr-radius-md: 10px;
-    --vr-radius-lg: 14px;
-    --vr-radius-xl: 18px;
+    --vr-radius-sm: 9px;
+    --vr-radius-md: 12px;
+    --vr-radius-lg: 20px;
+    --vr-radius-xl: 26px;
 
-    --vr-shadow-xs: 0 1px 2px rgba(31, 18, 34, 0.05);
-    --vr-shadow-sm: 0 2px 6px -1px rgba(31, 18, 34, 0.06), 0 1px 2px -1px rgba(31, 18, 34, 0.04);
-    --vr-shadow-md: 0 10px 24px -8px rgba(31, 18, 34, 0.12), 0 2px 6px -2px rgba(31, 18, 34, 0.05);
-    --vr-shadow-lg: 0 20px 40px -12px rgba(31, 18, 34, 0.18), 0 4px 12px -4px rgba(31, 18, 34, 0.08);
+    --vr-shadow-xs: 0 1px 2px rgba(25, 34, 88, 0.05);
+    --vr-shadow-sm: 0 2px 6px -1px rgba(25, 34, 88, 0.06), 0 1px 2px -1px rgba(25, 34, 88, 0.04);
+    --vr-shadow-md: 0 10px 24px -8px rgba(25, 34, 88, 0.12), 0 2px 6px -2px rgba(25, 34, 88, 0.05);
+    --vr-shadow-lg: 0 20px 40px -12px rgba(25, 34, 88, 0.18), 0 4px 12px -4px rgba(25, 34, 88, 0.08);
 
     --vr-font-body: 'Vazirmatn', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --vr-font-display: 'Cormorant Garamond', 'Vazirmatn', Georgia, serif;
-    --vr-font-mono: 'JetBrains Mono', 'Vazirmatn', monospace;
+    --vr-font-display: var(--vr-font-body);
+    --vr-font-mono: ui-monospace, 'Vazirmatn', monospace;
     --vr-gutter: clamp(1rem, 3.6vw, 3rem);
 
     /* Semantic legacy aliases mapped to unified tokens */
@@ -92,25 +106,25 @@
   }
 
   .dark {
-    --vr-bg: #0B0910;
-    --vr-surface: #191521;
-    --vr-surface-subtle: #12101A;
-    --vr-surface-elevated: #211A2B;
-    --vr-border: rgba(187, 165, 204, 0.14);
-    --vr-border-strong: rgba(187, 165, 204, 0.26);
+    --vr-bg: #090B19;
+    --vr-surface: #14172B;
+    --vr-surface-subtle: #101225;
+    --vr-surface-elevated: #1C2039;
+    --vr-border: rgba(175, 180, 231, 0.14);
+    --vr-border-strong: rgba(175, 180, 231, 0.26);
 
-    --vr-ink: #F5F1F8;
-    --vr-ink-soft: #DFD6EA;
-    --vr-muted: #A69BAC;
+    --vr-ink: #F7F7FF;
+    --vr-ink-soft: #DFE1F4;
+    --vr-muted: #AFB3CE;
 
-    --vr-primary: #A855F7;
-    --vr-primary-hover: #9333EA;
+    --vr-primary: #7050DB;
+    --vr-primary-hover: #5938C7;
     --vr-primary-ink: #FFFFFF;
-    --vr-primary-soft: rgba(168, 85, 247, 0.16);
+    --vr-primary-soft: rgba(146, 124, 255, 0.16);
 
-    --vr-accent: #BBA5CC;
-    --vr-accent-hover: #D4C2E2;
-    --vr-accent-soft: rgba(187, 165, 204, 0.14);
+    --vr-accent: #B9ACFF;
+    --vr-accent-hover: #D9D1FF;
+    --vr-accent-soft: rgba(175, 180, 231, 0.14);
 
     --vr-warm: #E3A77A;
     --vr-warm-soft: rgba(227, 167, 122, 0.15);
@@ -125,7 +139,7 @@
     --vr-info-soft: rgba(124, 180, 236, 0.16);
 
     --vr-scrim: rgba(7, 4, 12, 0.78);
-    --vr-focus: #A855F7;
+    --vr-focus: #BEADFF;
 
     --vr-shadow-xs: 0 1px 2px rgba(4, 1, 9, 0.4);
     --vr-shadow-sm: 0 4px 12px -2px rgba(4, 1, 9, 0.5);
@@ -166,21 +180,14 @@
    Brand Wordmark & Typography Helpers
    ============================================================================ */
 .font-vorn-wordmark {
-  font-family: 'Pinyon Script', 'Cormorant Garamond', Georgia, serif;
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  line-height: 1.05;
-  color: var(--vr-primary);
-}
-
-.dark .font-vorn-wordmark {
-  color: var(--vr-peach);
+  font: 800 1.4rem/1.15 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -.055em;
+  color: var(--vr-ink);
 }
 
 .vr-container {
   width: 100%;
-  max-width: min(80rem, 100%);
+  max-width: min(84rem, 100%);
   margin-inline: auto;
   padding-inline: var(--vr-gutter);
 }
@@ -234,7 +241,7 @@ html[dir='rtl'] .vr-hero-title {
   background-color: var(--vr-surface);
   border: 1px solid var(--vr-border);
   border-radius: var(--vr-radius-lg);
-  box-shadow: var(--vr-shadow-xs);
+  box-shadow: var(--vr-shadow-sm);
 }
 
 .vr-card-elevated {
@@ -369,7 +376,7 @@ html[dir='rtl'] .vr-hero-title {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(110deg, transparent 28%, rgba(168, 85, 247, 0.09) 48%, rgba(187, 165, 204, 0.06) 54%, transparent 72%);
+  background: linear-gradient(110deg, transparent 28%, rgba(146, 124, 255, 0.09) 48%, rgba(175, 180, 231, 0.06) 54%, transparent 72%);
   transform: translate3d(-4%, 0, 0);
   animation: vrAmbientDrift 9s ease-in-out infinite;
 }
@@ -419,7 +426,7 @@ html[dir='rtl'] .vr-hero-title {
    Clean Custom Scrollbars & Safe-Area Utilities
    ============================================================================ */
 :root {
-  scrollbar-color: rgba(80, 45, 85, 0.32) transparent;
+  scrollbar-color: rgba(97, 67, 207, 0.32) transparent;
   scrollbar-width: thin;
 }
 
@@ -437,12 +444,12 @@ html[dir='rtl'] .vr-hero-title {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(80, 45, 85, 0.28);
+  background: rgba(97, 67, 207, 0.28);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(147, 80, 115, 0.55);
+  background: rgba(95, 76, 200, 0.55);
 }
 
 .dark ::-webkit-scrollbar-thumb {
@@ -510,7 +517,7 @@ html[dir='rtl'] .vr-hero-title {
 :root[data-tv='true'] [data-nav-item]:focus-visible {
   outline: 3px solid var(--vr-peach);
   outline-offset: 3px;
-  box-shadow: 0 0 0 6px rgba(147, 80, 115, 0.45);
+  box-shadow: 0 0 0 6px rgba(95, 76, 200, 0.45);
 }
 
 :root[data-tv='true'] button,
@@ -523,19 +530,19 @@ html[dir='rtl'] .vr-hero-title {
    Plum-Cold + Cold Violet + Subtle Ambient Light with Tier-Aware GPU Discipline
    ============================================================================ */
 .vorn-meeting-shell {
-  --meeting-bg: #0B0910;
-  --meeting-surface: #12101A;
-  --meeting-surface-card: #191521;
-  --meeting-surface-elevated: #211A2B;
-  --meeting-border: rgba(187, 165, 204, 0.12);
-  --meeting-border-strong: rgba(187, 165, 204, 0.24);
-  --vornroom-plum: #7135A5;
-  --vornroom-primary: #A855F7;
-  --ambient-violet: #A855F7;
-  --ambient-plum: #7135A5;
-  --meeting-text: #F5F1F8;
-  --meeting-muted: #A69BAC;
-  --meeting-lavender: #BBA5CC;
+  --meeting-bg: #090B19;
+  --meeting-surface: #101225;
+  --meeting-surface-card: #14172B;
+  --meeting-surface-elevated: #1C2039;
+  --meeting-border: rgba(175, 180, 231, 0.12);
+  --meeting-border-strong: rgba(175, 180, 231, 0.24);
+  --vornroom-plum: #43329A;
+  --vornroom-primary: #7050DB;
+  --ambient-violet: #7050DB;
+  --ambient-plum: #43329A;
+  --meeting-text: #F7F7FF;
+  --meeting-muted: #AFB3CE;
+  --meeting-lavender: #B9ACFF;
   --meeting-success: #34D399;
   --meeting-danger: #F05270;
 
@@ -547,20 +554,20 @@ html[dir='rtl'] .vr-hero-title {
   --vr-border: var(--meeting-border);
   --vr-border-strong: var(--meeting-border-strong);
   --vr-ink: var(--meeting-text);
-  --vr-ink-soft: #DFD6EA;
+  --vr-ink-soft: #DFE1F4;
   --vr-muted: var(--meeting-muted);
   --vr-primary: var(--vornroom-primary);
-  --vr-primary-hover: #9333EA;
+  --vr-primary-hover: #5938C7;
   --vr-primary-ink: #FFFFFF;
-  --vr-primary-soft: rgba(168, 85, 247, 0.18);
+  --vr-primary-soft: rgba(146, 124, 255, 0.18);
   --vr-accent: var(--meeting-lavender);
-  --vr-accent-hover: #D4C2E2;
-  --vr-accent-soft: rgba(168, 85, 247, 0.16);
+  --vr-accent-hover: #D9D1FF;
+  --vr-accent-soft: rgba(146, 124, 255, 0.16);
   --vr-success: var(--meeting-success);
   --vr-success-soft: rgba(52, 211, 153, 0.16);
   --vr-danger: var(--meeting-danger);
   --vr-danger-soft: rgba(240, 82, 112, 0.16);
-  --vr-focus: #A855F7;
+  --vr-focus: #7050DB;
 
   background-color: var(--meeting-bg);
   color: var(--meeting-text);
@@ -573,8 +580,8 @@ html[dir='rtl'] .vr-hero-title {
   pointer-events: none;
   z-index: 0;
   background-image:
-    radial-gradient(58% 46% at 14% 8%, rgba(113, 53, 165, 0.24) 0%, rgba(113, 53, 165, 0) 70%),
-    radial-gradient(50% 44% at 86% 84%, rgba(168, 85, 247, 0.15) 0%, rgba(168, 85, 247, 0) 72%);
+    radial-gradient(58% 46% at 14% 8%, rgba(72, 89, 179, 0.24) 0%, rgba(72, 89, 179, 0) 70%),
+    radial-gradient(50% 44% at 86% 84%, rgba(146, 124, 255, 0.15) 0%, rgba(146, 124, 255, 0) 72%);
 }
 
 :root[data-perf="ultra"] .vorn-meeting-shell::before,
@@ -601,7 +608,7 @@ html[dir='rtl'] .vr-hero-title {
 
 .vorn-resize-handle:hover,
 .vorn-resize-handle:focus-visible {
-  background-color: rgba(168, 85, 247, 0.5);
+  background-color: rgba(146, 124, 255, 0.5);
 }
 
 .vorn-resize-handle-row {
@@ -613,136 +620,5 @@ html[dir='rtl'] .vr-hero-title {
 
 .vorn-resize-handle-row:hover,
 .vorn-resize-handle-row:focus-visible {
-  background-color: rgba(168, 85, 247, 0.5);
-}
-
-/* ============================================================================
-   VornRoom Premium Landing Design System (.vr-landing)
-   Approved Visual Direction: Dark Premium · Deep Plum · Cold Violet · Ambient Light
-   ============================================================================ */
-.vr-landing {
-  --landing-bg: #F7F5F0;
-  --landing-surface: #FFFFFF;
-  --landing-surface-elevated: #F1EDE4;
-  --landing-plum: #502D55;
-  --landing-primary: #935073;
-  --landing-violet: #7C3AED;
-  --landing-cold-violet: #6D4B8C;
-  --landing-text: #1F1222;
-  --landing-muted: #58465B;
-  --landing-border: rgba(80, 45, 85, 0.14);
-  --landing-border-strong: rgba(80, 45, 85, 0.24);
-  --landing-card-bg: rgba(255, 255, 255, 0.88);
-  --landing-header-bg: rgba(255, 255, 255, 0.9);
-  background-color: var(--landing-bg);
-  color: var(--landing-text);
-}
-
-.dark .vr-landing,
-.vr-landing.vr-landing-dark {
-  --landing-bg: #0B0910;
-  --landing-surface: #14101C;
-  --landing-surface-elevated: #1C1626;
-  --landing-plum: #502D55;
-  --landing-primary: #935073;
-  --landing-violet: #A855F7;
-  --landing-cold-violet: #8061A0;
-  --landing-text: #F7F3FA;
-  --landing-muted: #B6A9BE;
-  --landing-border: rgba(168, 85, 247, 0.18);
-  --landing-border-strong: rgba(168, 85, 247, 0.34);
-  --landing-card-bg: rgba(20, 16, 28, 0.84);
-  --landing-header-bg: rgba(11, 9, 16, 0.84);
-
-  /* Align shared UI primitives inside the dark landing container */
-  --vr-bg: var(--landing-bg);
-  --vr-surface: var(--landing-surface);
-  --vr-surface-subtle: var(--landing-surface-elevated);
-  --vr-surface-elevated: var(--landing-surface-elevated);
-  --vr-border: var(--landing-border);
-  --vr-border-strong: var(--landing-border-strong);
-  --vr-ink: var(--landing-text);
-  --vr-ink-soft: #E5DCF0;
-  --vr-muted: var(--landing-muted);
-  --vr-primary: var(--landing-violet);
-  --vr-primary-hover: #9333EA;
-  --vr-primary-ink: #FFFFFF;
-  --vr-primary-soft: rgba(168, 85, 247, 0.16);
-  --vr-accent: #C4B5D6;
-  --vr-accent-soft: rgba(168, 85, 247, 0.14);
-  --vr-focus: var(--landing-violet);
-}
-
-.vr-landing-hero-atmosphere {
-  position: relative;
-  overflow: hidden;
-}
-
-.vr-landing-hero-atmosphere::before {
-  content: '';
-  position: absolute;
-  inset: -12% -8% auto -8%;
-  height: 112%;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0.72;
-  background-image:
-    radial-gradient(48% 54% at 22% 38%, rgba(168, 85, 247, 0.18) 0%, rgba(168, 85, 247, 0) 70%),
-    radial-gradient(42% 46% at 82% 24%, rgba(80, 45, 85, 0.28) 0%, rgba(80, 45, 85, 0) 72%),
-    radial-gradient(56% 42% at 50% 88%, rgba(128, 97, 160, 0.14) 0%, rgba(128, 97, 160, 0) 74%);
-}
-
-.vr-landing:not(.vr-landing-dark):not(.dark .vr-landing) .vr-landing-hero-atmosphere::before {
-  opacity: 0.48;
-  background-image:
-    radial-gradient(46% 52% at 24% 34%, rgba(124, 58, 237, 0.08) 0%, rgba(124, 58, 237, 0) 70%),
-    radial-gradient(42% 46% at 80% 24%, rgba(80, 45, 85, 0.08) 0%, rgba(80, 45, 85, 0) 72%);
-}
-
-@keyframes vrLandingWaveDrift {
-  0%, 100% {
-    opacity: 0.55;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    opacity: 0.85;
-    transform: translate3d(-1.5%, 1%, 0) scale(1.02);
-  }
-}
-
-.vr-landing-light-wave {
-  animation: vrLandingWaveDrift 12s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-
-.vr-landing-cta-surface {
-  background-color: var(--landing-surface);
-  background-image:
-    radial-gradient(62% 88% at 15% 15%, rgba(168, 85, 247, 0.16) 0%, rgba(168, 85, 247, 0) 68%),
-    radial-gradient(55% 75% at 88% 92%, rgba(80, 45, 85, 0.34) 0%, rgba(80, 45, 85, 0) 70%);
-}
-
-.vr-landing:not(.vr-landing-dark):not(.dark .vr-landing) .vr-landing-cta-surface {
-  background-image:
-    radial-gradient(62% 88% at 15% 15%, rgba(124, 58, 237, 0.07) 0%, rgba(124, 58, 237, 0) 68%),
-    radial-gradient(55% 75% at 88% 92%, rgba(80, 45, 85, 0.06) 0%, rgba(80, 45, 85, 0) 70%);
-}
-
-:root[data-perf="ultra"] .vr-landing-hero-atmosphere::before,
-:root[data-perf="low"] .vr-landing-hero-atmosphere::before,
-:root[data-perf="ultra"] .vr-landing-light-wave,
-:root[data-perf="low"] .vr-landing-light-wave {
-  animation: none !important;
-  will-change: auto;
-}
-
-:root[data-perf="ultra"] .vr-landing-light-wave {
-  display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .vr-landing-light-wave {
-    animation: none !important;
-    will-change: auto;
-  }
+  background-color: rgba(146, 124, 255, 0.5);
 }

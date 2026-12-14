@@ -1,0 +1,6 @@
+{
+  "name": "Frosted Violet",
+  "description": "Persian-first RTL online learning, webinar, and live meeting platform for Iranian training institutes and educators.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

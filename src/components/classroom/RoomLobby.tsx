@@ -31,7 +31,7 @@ export const RoomLoadingScreen: React.FC<{ locale: 'fa' | 'en' }> = ({ locale })
   const isFa = locale === 'fa';
   const t = COPY[locale];
   return (
-    <div className="min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex items-center justify-center p-4 sm:p-6 pt-safe pb-safe">
+    <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex items-center justify-center p-4 sm:p-6 pt-safe pb-safe">
       <Card variant="elevated" padding="lg" className="max-w-sm w-full text-center flex flex-col items-center gap-3 vr-animate-fade">
         <VornLogoIcon size="sm" />
         <span dir="ltr" className="font-vorn-wordmark text-3xl">
@@ -50,7 +50,7 @@ export const RoomUnavailableScreen: React.FC<
 > = ({ locale, onBack, backLabel, infoError, roomStatus }) => {
   const isFa = locale === 'fa';
   return (
-    <div className="min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex items-center justify-center p-4 sm:p-6 pt-safe pb-safe">
+    <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex items-center justify-center p-4 sm:p-6 pt-safe pb-safe">
       <Card variant="elevated" padding="lg" className="max-w-md w-full text-center space-y-4 vr-animate-modal">
         <div className="w-12 h-12 rounded-[var(--vr-radius-lg)] bg-[var(--vr-danger-soft)] text-[var(--vr-danger)] inline-flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" />
@@ -79,7 +79,7 @@ export const RoomKickedScreen: React.FC<RoomStateViewProps & { message: string }
   onBack,
   backLabel,
 }) => (
-  <div className="min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex items-center justify-center p-4 sm:p-6 pt-safe pb-safe">
+  <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex items-center justify-center p-4 sm:p-6 pt-safe pb-safe">
     <Card variant="elevated" padding="lg" className="max-w-md w-full text-center space-y-4 vr-animate-modal">
       <div className="w-12 h-12 rounded-[var(--vr-radius-lg)] bg-[var(--vr-primary-soft)] text-[var(--vr-primary)] dark:text-[var(--vr-peach)] inline-flex items-center justify-center mx-auto">
         <PhoneOff className="w-6 h-6" />
@@ -100,7 +100,7 @@ export const RoomWaitingLobby: React.FC<{
   const isFa = locale === 'fa';
   const t = COPY[locale];
   return (
-    <div className="min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex items-center justify-center p-4 sm:p-6 pt-safe pb-safe">
+    <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex items-center justify-center p-4 sm:p-6 pt-safe pb-safe">
       <Card variant="elevated" padding="lg" className="max-w-md w-full text-center space-y-4 vr-animate-modal">
         <span dir="ltr" className="font-vorn-wordmark text-3xl block">
           {t.brand}
@@ -207,7 +207,7 @@ export const PreJoinLobby: React.FC<PreJoinLobbyProps> = ({
   const t = COPY[locale];
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex flex-col overflow-x-clip">
+    <div className="entry-view min-h-[100dvh] bg-[var(--vr-bg)] text-[var(--vr-ink)] flex flex-col overflow-x-clip">
       <header className="px-3 sm:px-6 min-h-14 py-1.5 pt-safe flex items-center justify-between gap-2 border-b border-[var(--vr-border)] bg-[var(--vr-surface)] shrink-0">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <button
@@ -249,7 +249,7 @@ export const PreJoinLobby: React.FC<PreJoinLobbyProps> = ({
       <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 lg:py-10 pb-safe grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start lg:items-center">
         {/* Left: Video Preview & Device Check */}
         <div className="lg:col-span-7 space-y-4 vr-animate-fade">
-          <div className="relative aspect-video rounded-2xl sm:rounded-[var(--vr-radius-xl)] overflow-hidden bg-[#12101A] border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-md)] flex items-center justify-center">
+          <div className="lobby-camera relative aspect-video rounded-2xl sm:rounded-[var(--vr-radius-xl)] overflow-hidden bg-[#101225] border border-[var(--vr-border-strong)] shadow-[var(--vr-shadow-md)] flex items-center justify-center">
             {!audioOnly && camEnabled ? (
               <video
                 ref={(el) => {
@@ -282,12 +282,12 @@ export const PreJoinLobby: React.FC<PreJoinLobbyProps> = ({
               </div>
             )}
 
-            <div className="absolute bottom-3 start-3 flex flex-wrap items-center gap-2">
+            <div className="absolute bottom-3 inset-x-2 flex justify-center flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={onTogglePreviewMic}
                 className={`min-h-[44px] sm:min-h-0 sm:h-9 px-3.5 sm:px-3 rounded-xl sm:rounded-[var(--vr-radius-md)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  micEnabled ? 'bg-[#12101A]/88 text-white border border-white/15 backdrop-blur-md' : 'bg-[var(--vr-danger)] text-white'
+                  micEnabled ? 'bg-[#101225]/88 text-white border border-white/15 backdrop-blur-md' : 'bg-[var(--vr-danger)] text-white'
                 }`}
               >
                 {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
@@ -297,7 +297,7 @@ export const PreJoinLobby: React.FC<PreJoinLobbyProps> = ({
                 type="button"
                 onClick={onTogglePreviewCam}
                 className={`min-h-[44px] sm:min-h-0 sm:h-9 px-3.5 sm:px-3 rounded-xl sm:rounded-[var(--vr-radius-md)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  camEnabled && !audioOnly ? 'bg-[#12101A]/88 text-white border border-white/15 backdrop-blur-md' : 'bg-[var(--vr-danger)] text-white'
+                  camEnabled && !audioOnly ? 'bg-[#101225]/88 text-white border border-white/15 backdrop-blur-md' : 'bg-[var(--vr-danger)] text-white'
                 }`}
               >
                 {camEnabled && !audioOnly ? <Video className="w-3.5 h-3.5" /> : <VideoOff className="w-3.5 h-3.5" />}
@@ -307,7 +307,7 @@ export const PreJoinLobby: React.FC<PreJoinLobbyProps> = ({
           </div>
 
           {deviceWarning && (
-            <AlertBanner tone="warning">
+            <AlertBanner tone="warning" className="lobby-warning">
               <span className="inline-flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span>{deviceWarning}</span>
@@ -391,7 +391,9 @@ export const PreJoinLobby: React.FC<PreJoinLobbyProps> = ({
           <form onSubmit={onJoinSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap">
-                <StatusBadge tone="primary">{roomInfo.template}</StatusBadge>
+                <StatusBadge tone="primary">
+                  {isFa ? { class: 'کلاس', webinar: 'وبینار', meeting: 'جلسه', hybrid: 'ترکیبی' }[roomInfo.template] : roomInfo.template}
+                </StatusBadge>
                 <span className="text-xs text-[var(--vr-muted)] tabular-nums">
                   {isFa ? `ظرفیت ${formatNumber(roomInfo.maxParticipants, 'fa')} نفر` : `${roomInfo.maxParticipants} seats`}
                 </span>

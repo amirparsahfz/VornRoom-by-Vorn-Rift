@@ -26,7 +26,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       role="tablist"
-      className={`inline-flex items-center gap-1 p-1 rounded-[var(--vr-radius-md)] bg-[var(--vr-surface-subtle)] border border-[var(--vr-border)] overflow-x-auto fv-palette-scroll-hide ${
+      className={`vr-segment inline-flex items-center gap-1 p-1 rounded-[var(--vr-radius-md)] bg-[var(--vr-surface-subtle)] border border-[var(--vr-border)] overflow-x-auto fv-palette-scroll-hide ${
         fullWidth ? 'w-full' : ''
       } ${className}`}
     >

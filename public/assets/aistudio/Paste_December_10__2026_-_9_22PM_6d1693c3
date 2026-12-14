@@ -1,0 +1,1371 @@
+# VORNROOM — UNIVERSAL RESPONSIVE UI/UX ENGINEERING
+## COMPLETE MULTI-DEVICE ADAPTATION & VISUAL CONSISTENCY
+### MASTER DEVELOPMENT PROMPT FOR GEMINI 4 HYDROGEN
+
+You are acting as a Principal Responsive Design Architect, Senior Product Designer, Frontend Systems Engineer, Accessibility Specialist, Cross-Platform UI Engineer, and Visual Quality Assurance Engineer.
+
+Your mission is to transform the entire existing VornRoom application into a professionally engineered, universally responsive digital product.
+
+VornRoom must provide an excellent, consistent, and device-appropriate experience across:
+
+- Smart TVs.
+- Android TVs.
+- Google TV.
+- Older television browsers.
+- Modern television browsers.
+- iPhones.
+- Older iPhones.
+- New iPhones.
+- Android smartphones.
+- Small-screen smartphones.
+- Large-screen smartphones.
+- Android tablets.
+- iPads.
+- iPad Mini.
+- iPad Air.
+- iPad Pro.
+- Foldable phones.
+- Convertible laptops.
+- Touchscreen laptops.
+- Traditional laptops.
+- Desktop computers.
+- Standard monitors.
+- Large monitors.
+- Ultrawide monitors.
+- Super-ultrawide monitors.
+- High-resolution displays.
+- 4K displays.
+- 5K displays.
+- 8K displays, where browser and hardware capabilities permit.
+
+This is a complete responsive engineering task.
+
+Do not simply add a few media queries.
+
+Do not scale the desktop website down to fit mobile screens.
+
+Design and implement an intelligent adaptive interface system in which layouts, components, typography, images, spacing, navigation, interactions, and content presentation respond appropriately to the available screen space and device capabilities.
+
+The final result must feel intentionally designed for every supported device category.
+
+**One Product. One Design System. Every Screen.**
+
+---
+
+# 1. ABSOLUTE PROJECT PRESERVATION
+
+This is an existing VornRoom application.
+
+Before making changes, thoroughly inspect the entire codebase.
+
+Preserve:
+
+- Existing application architecture.
+- Existing frontend framework.
+- Existing backend.
+- Existing routing.
+- Existing authentication.
+- Existing organization management.
+- Existing role and permission systems.
+- Existing subscription functionality.
+- Existing payment logic.
+- Existing live classrooms.
+- Existing webinars.
+- Existing meetings.
+- Existing WebRTC functionality.
+- Existing chat.
+- Existing whiteboard.
+- Existing screen sharing.
+- Existing admin panels.
+- Existing API integrations.
+
+Do not rebuild the application from scratch.
+
+Do not replace real functionality with mockups.
+
+Do not remove functionality merely because it is difficult to adapt to smaller screens.
+
+Do not change the business logic to solve a visual layout problem.
+
+Do not break the existing VornRoom brand identity.
+
+---
+
+# 2. OFFICIAL DESIGN SYSTEM
+
+The official product identity is:
+
+**Product:** VornRoom
+
+**Parent Brand:** Vorn-Rift
+
+**Visual Direction:** Frosted Violet
+
+**Design Characteristics:**
+- Premium minimalism.
+- Refined glassmorphism.
+- Soft rounded corners.
+- Blue and violet accents.
+- Elegant shadows.
+- Subtle translucent surfaces.
+- Clean typography.
+- Modern technology aesthetic.
+- Sophisticated motion.
+- High readability.
+
+**Primary Language:** Persian.
+
+**Primary Layout Direction:** RTL.
+
+All responsive implementations must preserve the brand identity.
+
+Light Mode and Dark Mode must both work across every supported screen size.
+
+Do not create separate and visually inconsistent design systems for mobile, desktop, and television.
+
+Create adaptive versions of the same underlying design system.
+
+The appearance can change depending on the device, but the product identity must remain consistent.
+
+---
+
+# 3. FULL PROJECT RESPONSIVE AUDIT
+
+Before modifying anything, inspect all pages and components.
+
+Create a complete inventory of the application.
+
+Inspect:
+
+- Public homepage.
+- Landing page.
+- Hero section.
+- Navigation.
+- Footer.
+- Authentication.
+- Registration.
+- Login.
+- User dashboard.
+- User profile.
+- Organization dashboard.
+- Organization settings.
+- User management.
+- Event creation.
+- Event configuration.
+- Meeting interface.
+- Webinar interface.
+- Online classroom.
+- Participant interface.
+- Host controls.
+- Whiteboard.
+- Chat.
+- Breakout rooms.
+- Subscription management.
+- Pricing pages.
+- Payment flows.
+- Super Admin dashboard.
+- Tables.
+- Charts.
+- Forms.
+- Modals.
+- Dialogs.
+- Dropdowns.
+- Notifications.
+- Settings.
+- Reports.
+- Error pages.
+- Empty states.
+- Loading states.
+
+For every component, determine:
+
+1. Its current dimensions.
+2. Its layout dependencies.
+3. Its minimum usable width.
+4. Its behavior at different viewport sizes.
+5. Its content overflow risks.
+6. Its image and media dependencies.
+7. Its interaction requirements.
+8. Its RTL behavior.
+9. Its accessibility requirements.
+10. Its performance implications.
+
+Create a responsive implementation matrix before editing.
+
+Do not assume that all components can share the same responsive behavior.
+
+---
+
+# 4. RESPONSIVE DESIGN ARCHITECTURE
+
+Build a centralized responsive design architecture.
+
+Use a combination of:
+
+- CSS Grid.
+- Flexbox.
+- Fluid layouts.
+- CSS custom properties.
+- Container queries where appropriate.
+- Media queries.
+- Intrinsic sizing.
+- Responsive typography.
+- Aspect-ratio constraints.
+- Adaptive navigation.
+- Feature detection.
+
+Use content-driven breakpoints rather than blindly relying on device names.
+
+The layout should adapt to available space, not simply the detected device category.
+
+Use CSS fluid techniques such as:
+
+- clamp()
+- min()
+- max()
+- minmax()
+- auto-fit
+- auto-fill
+- aspect-ratio
+- min-width
+- max-width
+- overflow-wrap
+
+Avoid unnecessary fixed pixel dimensions.
+
+Do not create a separate hardcoded layout for every device model.
+
+Instead, build intelligent layout rules that adapt across screen dimensions.
+
+## Initial Viewport Testing Matrix
+
+Use these as test targets, not as rigid device categories.
+
+### Small Mobile
+- 320 × 568
+- 320 × 640
+- 360 × 640
+
+### Standard Mobile
+- 375 × 667
+- 390 × 844
+- 393 × 852
+- 402 × 874
+
+### Large Mobile
+- 414 × 896
+- 430 × 932
+- 440 × 956
+
+### Small Tablets
+- 600 × 960
+- 768 × 1024
+
+### Tablets and iPads
+- 810 × 1080
+- 820 × 1180
+- 834 × 1112
+- 1024 × 768
+- 1024 × 1366
+- 1194 × 834
+- 1366 × 1024
+
+### Laptops
+- 1280 × 720
+- 1366 × 768
+- 1440 × 900
+- 1536 × 864
+
+### Desktop Monitors
+- 1600 × 900
+- 1920 × 1080
+- 2560 × 1440
+- 3840 × 2160
+
+### Ultrawide Displays
+- 2560 × 1080
+- 3440 × 1440
+- 5120 × 1440
+
+### Smart TV
+- 1280 × 720
+- 1920 × 1080
+- 3840 × 2160
+
+Also test portrait and landscape orientations.
+
+Test unusual aspect ratios and browser zoom levels.
+
+The viewport matrix is a testing guide, not a guarantee that every legacy device supports every modern browser feature.
+
+---
+
+# 5. MOBILE EXPERIENCE — IPHONE AND ANDROID
+
+Mobile must be treated as a primary product environment.
+
+Do not treat it as a secondary or reduced desktop version.
+
+Create an intentionally designed smartphone experience.
+
+## Navigation
+
+On small screens:
+
+- Replace the desktop sidebar with an appropriate mobile navigation model.
+- Use a compact header.
+- Provide a clean mobile menu or bottom navigation where appropriate.
+- Keep essential actions accessible.
+- Avoid oversized navigation bars.
+- Avoid navigation overlap.
+- Preserve the VornRoom branding.
+
+Use Bottom Navigation for frequently accessed authenticated application sections when it improves usability.
+
+Use drawer navigation for secondary destinations.
+
+Do not automatically apply bottom navigation to every page.
+
+## Dashboard
+
+Adapt dashboard cards intelligently.
+
+Requirements:
+
+- One-column layouts on narrow screens.
+- Two-column layouts where space allows.
+- Fluid metric cards.
+- Responsive charts.
+- Readable labels.
+- No horizontal overflow.
+- Clear content hierarchy.
+- Accessible action buttons.
+
+Avoid forcing desktop dashboard grids onto phones.
+
+## Forms
+
+Forms must be completely usable with touch.
+
+Requirements:
+
+- Appropriately sized inputs.
+- Comfortable vertical spacing.
+- Responsive labels.
+- Full-width controls where appropriate.
+- Appropriate keyboard types.
+- Native date and time pickers when suitable.
+- Clear error messages.
+- Visible focus states.
+- No keyboard obstruction of important controls.
+
+The focused field must remain visible when the mobile keyboard opens.
+
+## Touch Interactions
+
+Support:
+
+- Tap.
+- Swipe where appropriate.
+- Long press only when genuinely useful.
+- Touch-friendly menus.
+- Touch-friendly dialogs.
+- Appropriate spacing between controls.
+
+Never require hovering to reveal essential functionality.
+
+## Safe Areas
+
+Support modern iPhone safe-area insets.
+
+Account for:
+
+- Notches.
+- Dynamic Island.
+- Rounded display corners.
+- Home indicator.
+- Bottom browser controls.
+
+Use env(safe-area-inset-top), env(safe-area-inset-bottom), and related safe-area variables appropriately.
+
+Use dynamic viewport units where appropriate.
+
+Avoid layouts that break when browser chrome expands or collapses.
+
+---
+
+# 6. IPAD AND TABLET EXPERIENCE
+
+Tablets require their own thoughtful adaptive layout.
+
+Do not simply use the desktop sidebar on all tablet sizes.
+
+Support:
+
+- Portrait orientation.
+- Landscape orientation.
+- Split-screen layouts.
+- Different tablet aspect ratios.
+- Touch input.
+- Keyboard and trackpad input.
+- Apple Pencil interaction where the existing whiteboard functionality supports it.
+
+## Tablet Navigation
+
+Use adaptive navigation.
+
+Depending on available width:
+
+- Expanded sidebar.
+- Collapsible sidebar.
+- Compact navigation.
+- Top navigation.
+
+Avoid wasted horizontal space.
+
+## Tablet Dashboard
+
+Use balanced two-column or three-column layouts where appropriate.
+
+Make sure cards do not become unnecessarily wide or cramped.
+
+Charts and data tables must remain readable.
+
+## iPad Multitasking
+
+Handle reduced viewport widths correctly when the application is opened in split-screen or Stage Manager-like environments.
+
+Do not assume an iPad always uses its full native display resolution.
+
+Recalculate layouts based on the actual application viewport.
+
+## Whiteboard
+
+For the online whiteboard:
+
+- Preserve touch interaction.
+- Preserve zoom and pan.
+- Support stylus interaction when available.
+- Prevent accidental page scrolling during drawing.
+- Use suitable touch gesture handling.
+- Keep drawing tools accessible.
+- Adapt the toolbar to portrait and landscape layouts.
+
+Do not break existing whiteboard behavior.
+
+---
+
+# 7. SMART TV AND TELEVISION EXPERIENCE
+
+This section is extremely important.
+
+VornRoom must provide a usable interface on smart TVs and television browsers with limited processing power.
+
+Remember that televisions differ significantly in:
+
+- Browser capabilities.
+- Processing power.
+- Input methods.
+- Screen sizes.
+- Remote controls.
+- Resolution.
+- Supported codecs.
+- Memory.
+- JavaScript execution speed.
+
+Do not assume that a 4K television has a powerful processor.
+
+## TV Layout
+
+Design for a typical living-room viewing distance.
+
+Use:
+
+- Large, readable typography.
+- Clear visual hierarchy.
+- Larger interactive elements.
+- Sufficient spacing.
+- High contrast.
+- Simple navigation.
+- Minimal decorative effects.
+- Readable cards.
+- Appropriate content width.
+
+Avoid tiny text and small controls.
+
+## Remote Control Navigation
+
+Support directional navigation.
+
+The television interface must be usable through:
+
+- Up.
+- Down.
+- Left.
+- Right.
+- OK / Enter.
+- Back.
+- Home, where browser integration permits it.
+
+Requirements:
+
+- Predictable focus order.
+- Clearly visible focus indicators.
+- Logical directional navigation.
+- Large focusable regions.
+- No keyboard-only assumptions.
+- No mandatory mouse hovering.
+- No inaccessible hidden controls.
+
+Build a consistent focus management system.
+
+When focus moves between interactive components, the visual state must remain immediately obvious.
+
+Avoid layouts that trap the user in an inaccessible focus loop.
+
+## TV Interaction
+
+Support:
+
+- Remote-friendly menus.
+- Large buttons.
+- Simple forms.
+- Focusable cards.
+- Clear back navigation.
+- Appropriate dialogs.
+- Predictable scrolling.
+
+If virtual keyboards are required, make forms suitable for television input.
+
+## TV Performance
+
+For weaker television browsers:
+
+- Avoid mandatory WebGL.
+- Use simple CSS layouts.
+- Use static imagery where appropriate.
+- Reduce blur.
+- Reduce complex shadows.
+- Remove unnecessary animations.
+- Avoid heavy JavaScript.
+- Use feature detection.
+- Provide simple visual fallbacks.
+
+Do not assume support for all modern APIs.
+
+Maintain a functional basic experience even if advanced browser capabilities are unavailable.
+
+---
+
+# 8. LAPTOP AND DESKTOP EXPERIENCE
+
+The desktop experience must remain premium and productive.
+
+Support:
+
+- Small laptops.
+- Standard laptops.
+- Large laptops.
+- Touchscreen laptops.
+- Desktop workstations.
+- Multiple monitors.
+- Different browser zoom levels.
+
+## Sidebar
+
+Implement:
+
+- Full expanded sidebar.
+- Collapsed sidebar.
+- Responsive navigation.
+- Tooltips where appropriate.
+- Stable active-state indicators.
+- Correct RTL positioning.
+
+Ensure the content area receives the available space.
+
+Do not allow the sidebar and main content to overlap.
+
+## Dashboard
+
+Use responsive multi-column layouts.
+
+Large desktop screens may show additional information.
+
+However, avoid stretching individual content blocks excessively.
+
+Use sensible maximum content widths.
+
+## Data Tables
+
+Provide responsive table behavior.
+
+Options may include:
+
+- Horizontal scrolling when necessary.
+- Collapsible columns.
+- Priority-based column visibility.
+- Compact table modes.
+- Dedicated mobile card views.
+
+Preserve access to all important data.
+
+Do not silently hide critical information without an alternative.
+
+## Multi-Monitor
+
+Do not assume that the browser always occupies the primary monitor or the full display.
+
+Respect the actual viewport and available dimensions.
+
+---
+
+# 9. ULTRAWIDE AND HIGH-RESOLUTION DISPLAYS
+
+Large displays must not result in stretched interfaces.
+
+Do not allow text, cards, forms, and navigation to become unnecessarily wide.
+
+Use:
+
+- Maximum content widths.
+- Adaptive grid columns.
+- Balanced whitespace.
+- Responsive chart sizing.
+- Appropriate image scaling.
+- Fluid but controlled typography.
+
+For ultrawide displays:
+
+- Avoid placing important content too far from the center.
+- Use balanced composition.
+- Prevent oversized empty areas.
+- Avoid stretching the VornRoom hero image.
+- Maintain the original portal's proportions.
+- Use additional surrounding atmospheric space instead of distorting the image.
+
+For 4K and higher-resolution screens:
+
+- Provide appropriately sized image assets.
+- Use appropriate device-pixel-ratio variants.
+- Keep typography sharp.
+- Ensure icons remain crisp.
+- Avoid unnecessarily huge raster assets.
+
+Support browser zoom.
+
+The interface should remain usable at 125%, 150%, and 200% zoom where practical.
+
+---
+
+# 10. RESPONSIVE TYPOGRAPHY SYSTEM
+
+Create a central responsive typography system.
+
+All text must scale according to available layout space.
+
+Use fluid font sizing where appropriate.
+
+Use clamp() for:
+
+- Hero headlines.
+- Section headings.
+- Page titles.
+- Dashboard headings.
+- Body text where suitable.
+- Card titles.
+
+However, fluid typography must have minimum and maximum limits.
+
+Do not allow titles to become excessively small on phones or excessively large on ultrawide monitors.
+
+Preserve Persian readability.
+
+Use appropriate Persian font weights and line heights.
+
+Ensure:
+
+- Persian text wraps correctly.
+- English brand names remain legible.
+- Mixed RTL/LTR content is displayed correctly.
+- Numbers and prices remain properly aligned.
+- Buttons do not clip their labels.
+- Long headings do not break layout.
+- Tables remain readable.
+
+Use the existing VornRoom typography and actual brand fonts.
+
+Do not randomly introduce additional font families.
+
+---
+
+# 11. RESPONSIVE IMAGE ENGINEERING
+
+This is a critical requirement.
+
+Every image in VornRoom must be intentionally optimized for the component and viewport where it appears.
+
+Do not simply force all images into the same width and height.
+
+Audit all visual assets:
+
+- Logos.
+- Hero artwork.
+- Portal image.
+- Feature illustrations.
+- Product screenshots.
+- Profile avatars.
+- Organization logos.
+- Background images.
+- Icons.
+- Video thumbnails.
+- Empty-state illustrations.
+- Marketing graphics.
+- Dashboard visualizations.
+
+## Image Requirements
+
+1. Preserve original aspect ratios wherever appropriate.
+2. Avoid accidental stretching.
+3. Avoid distorted crops.
+4. Use correct object-fit behavior.
+5. Use suitable object-position values.
+6. Provide responsive dimensions.
+7. Use srcset and sizes where appropriate.
+8. Use picture elements for art direction when appropriate.
+9. Prefer AVIF or WebP where supported.
+10. Provide suitable fallbacks.
+11. Use lazy loading for below-the-fold assets.
+12. Prioritize critical above-the-fold assets.
+13. Avoid unnecessary full-resolution image downloads.
+14. Prevent layout shifts.
+15. Provide appropriate width and height attributes.
+16. Optimize image decoding.
+17. Avoid large images for small components.
+
+## Portal Artwork
+
+The original VornRoom portal must retain its distinctive appearance.
+
+Do not stretch or squeeze the portal.
+
+Create appropriate responsive presentation strategies for:
+
+- Desktop.
+- Tablet.
+- Mobile portrait.
+- Mobile landscape.
+- Smart TV.
+- Ultrawide.
+
+When necessary, create different viewport-specific image crops from the original artwork.
+
+Preserve the main architectural portal and its central lighting.
+
+On narrow screens, prefer a carefully art-directed crop or a separately prepared mobile version over destructive scaling.
+
+Keep text and CTAs readable without covering important visual details.
+
+## Logo Assets
+
+The Vorn-Rift and VornRoom logos must:
+
+- Preserve their original proportions.
+- Use appropriate variants.
+- Remain sharp.
+- Maintain clear space.
+- Never be distorted.
+- Maintain sufficient contrast.
+
+---
+
+# 12. RESPONSIVE COMPONENT SYSTEM
+
+Audit and adapt every shared UI component.
+
+## Buttons
+
+Support:
+
+- Compact desktop buttons.
+- Touch-friendly mobile buttons.
+- Large TV controls.
+- Responsive full-width button variants.
+- Focus states.
+- Hover states where available.
+- Pressed states.
+- Disabled states.
+- Loading states.
+
+## Cards
+
+Cards must adapt to available width.
+
+Support:
+
+- One-column mobile cards.
+- Two-column tablet cards.
+- Multi-column desktop cards.
+- Large-screen grid arrangements.
+
+Do not create card text overflow.
+
+## Modals and Dialogs
+
+Adapt dialogs based on viewport size.
+
+Desktop:
+- Centered dialogs where appropriate.
+
+Mobile:
+- Full-screen or bottom-sheet layouts where appropriate.
+
+Tablet:
+- Balanced modal dimensions.
+
+TV:
+- Large and readable dialogs with remote-friendly focus management.
+
+Ensure dialogs remain usable when the virtual keyboard is visible.
+
+## Dropdowns
+
+Ensure menus:
+
+- Stay inside viewport bounds.
+- Flip direction when necessary.
+- Remain accessible.
+- Support touch and keyboard.
+- Do not become clipped by parent containers.
+
+## Forms
+
+Adapt labels, inputs, validation messages, and action buttons.
+
+No clipping.
+
+No horizontal overflow.
+
+No inaccessible controls.
+
+## Tables
+
+Provide appropriate alternatives for narrow layouts while preserving information.
+
+## Charts
+
+Adapt chart labels, legends, tick density, tooltips, and scrolling.
+
+Do not allow charts to render unreadable labels on mobile.
+
+## Icons
+
+Use consistent icon sizing.
+
+Prevent excessive scaling.
+
+Keep touch targets sufficiently large.
+
+---
+
+# 13. RESPONSIVE LIVE CLASSROOM, WEBINAR AND MEETING SYSTEM
+
+The live communication environment is one of VornRoom's most critical product areas.
+
+Its responsiveness must be designed separately from the public website.
+
+Do not simply reuse the regular dashboard layout.
+
+## Desktop Meeting Layout
+
+- Multiple participant tiles.
+- Main speaker area.
+- Optional side panels.
+- Chat panel.
+- Participant list.
+- Meeting toolbar.
+- Presentation and screen-sharing area.
+
+Use available space intelligently.
+
+## Laptop Layout
+
+- Maintain video visibility.
+- Avoid excessive side panels.
+- Use collapsible secondary panels.
+- Preserve critical meeting controls.
+- Avoid overcrowding.
+
+## Tablet Landscape
+
+- Preserve the presentation area.
+- Keep essential controls visible.
+- Allow side panels to become overlays or drawers.
+- Support landscape-first workflows where appropriate.
+
+## Tablet Portrait
+
+- Adapt the participant area.
+- Reorganize controls.
+- Use tabs or drawers for secondary information.
+- Maintain usable chat and participant access.
+
+## Mobile Meeting Experience
+
+Prioritize:
+
+1. Main speaker video.
+2. Audio controls.
+3. Camera controls.
+4. Leave meeting.
+5. Chat access.
+6. Participant access.
+7. Screen-sharing controls where supported.
+
+Use responsive video layouts.
+
+Do not attempt to display an excessive number of tiny video tiles.
+
+Use speaker-focused layouts, pagination, or adaptive participant views where appropriate.
+
+Keep controls accessible above safe areas.
+
+Prevent buttons from overlapping the video.
+
+Support orientation changes without breaking active sessions.
+
+## Smart TV Meeting Experience
+
+Where the browser and media hardware permit:
+
+- Provide a simplified video-focused layout.
+- Use remote-friendly controls.
+- Display visible focus.
+- Keep key meeting information readable.
+- Avoid mouse-dependent interactions.
+- Use adaptive video quality.
+- Avoid unnecessarily heavy decorative effects.
+
+Do not promise unsupported camera or microphone functionality on television hardware.
+
+Clearly handle unavailable devices.
+
+Preserve WebRTC functionality.
+
+Never modify media behavior solely to achieve a responsive visual layout without assessing its technical consequences.
+
+---
+
+# 14. RESPONSIVE NAVIGATION ARCHITECTURE
+
+Create navigation variants according to the available screen space.
+
+Suggested navigation model:
+
+Large Desktop:
+- Expanded sidebar and main navigation.
+
+Small Desktop and Laptop:
+- Collapsible sidebar.
+
+Tablet:
+- Compact sidebar or navigation drawer.
+
+Mobile:
+- Compact header and appropriate bottom navigation.
+
+Smart TV:
+- Simple, large, focus-driven navigation.
+
+All variants must:
+
+- Preserve destination consistency.
+- Preserve active route indicators.
+- Support keyboard navigation.
+- Support touch.
+- Support remote controls where appropriate.
+- Respect RTL.
+- Avoid duplicate navigation states.
+- Remain visually consistent with VornRoom.
+
+Do not make menu items disappear without providing a usable alternative.
+
+---
+
+# 15. RESPONSIVE RTL ENGINEERING
+
+Persian RTL must work correctly on every device.
+
+Do not use a single global direction override as the entire RTL solution.
+
+Inspect each component.
+
+Use logical CSS properties where appropriate:
+
+- margin-inline.
+- padding-inline.
+- inset-inline.
+- border-inline.
+- text-align: start.
+- text-align: end.
+
+Correctly manage:
+
+- Sidebar direction.
+- Icon placement.
+- Form labels.
+- Navigation arrows.
+- Dropdown positioning.
+- Table direction.
+- Charts.
+- Pagination.
+- Breadcrumbs.
+- Mixed Persian and English text.
+- Dates.
+- Phone numbers.
+- Financial values.
+- English brand names.
+
+Do not accidentally reverse icons whose direction is semantically fixed.
+
+Respect LTR fragments inside Persian content.
+
+Test every major page in RTL.
+
+---
+
+# 16. ORIENTATION AND VIEWPORT ADAPTATION
+
+Support orientation changes.
+
+When a device rotates:
+
+- Recalculate grid layouts.
+- Reposition content.
+- Adjust video arrangements.
+- Resize the whiteboard.
+- Preserve active interaction state.
+- Avoid unnecessary component remounting.
+- Avoid page reloads.
+- Keep the user in the same product context.
+
+Handle mobile browser address bars and changing viewport heights.
+
+Use appropriate combinations of:
+
+- 100svh.
+- 100dvh.
+- min-height.
+- max-height.
+
+Avoid relying exclusively on 100vh for mobile layouts.
+
+Ensure sticky elements do not cover content.
+
+---
+
+# 17. ACCESSIBILITY AND INPUT METHODS
+
+VornRoom must support multiple interaction types.
+
+- Touch.
+- Mouse.
+- Keyboard.
+- Trackpad.
+- Stylus where supported.
+- TV remote.
+- Switch-accessible controls where supported.
+
+Detect interaction capabilities instead of assuming every touchscreen is a mobile phone or every desktop has a mouse.
+
+Support:
+
+- Keyboard focus.
+- Visible focus rings.
+- Semantic HTML.
+- Accessible labels.
+- Screen readers.
+- Reduced motion.
+- High contrast where supported.
+- Sufficient color contrast.
+- Appropriate touch target sizes.
+
+Target WCAG 2.2 AA for the overall interface where practical.
+
+Never hide critical functionality behind hover-only interaction.
+
+---
+
+# 18. PERFORMANCE-AWARE RESPONSIVE RENDERING
+
+Responsive design must not create unnecessary rendering overhead.
+
+Integrate with VornRoom's adaptive performance system.
+
+Support:
+
+- Static visual fallbacks.
+- Reduced particle counts.
+- Simplified lighting.
+- Reduced blur.
+- Device-aware image variants.
+- Lazy loading.
+- Off-screen component optimization.
+- Adaptive video rendering.
+- Lightweight TV interfaces.
+
+Do not assume high-resolution screens have high-performance hardware.
+
+A television may have a 4K display and a weak processor.
+
+A high-end tablet may have limited browser memory.
+
+Use device capabilities and browser feature detection as supporting information.
+
+Do not rely exclusively on user-agent detection.
+
+Respect user-selected performance settings.
+
+Do not introduce unnecessary background rendering.
+
+---
+
+# 19. RESPONSIVE DESIGN TOKENS
+
+Create centralized tokens for:
+
+- Responsive spacing.
+- Typography.
+- Content widths.
+- Breakpoints.
+- Grid gaps.
+- Component radii.
+- Navigation heights.
+- Sidebar widths.
+- Modal dimensions.
+- Button dimensions.
+- Icon sizes.
+- Image aspect ratios.
+- Video tile constraints.
+- Focus indicators.
+- Safe-area spacing.
+
+Avoid repeated arbitrary values throughout the project.
+
+Use reusable layout utilities and components.
+
+Make design tokens consistent between Light Mode and Dark Mode.
+
+---
+
+# 20. VISUAL QUALITY ASSURANCE
+
+Responsive implementation is incomplete until every major page has been visually reviewed.
+
+Use the tools available in the project:
+
+- Browser developer tools.
+- Automated browser testing.
+- Playwright or existing test frameworks.
+- Screenshot capture.
+- Visual regression testing.
+- Accessibility testing.
+- Console error inspection.
+- Network inspection.
+
+Create screenshots at representative viewports.
+
+At minimum, verify:
+
+1. Small iPhone.
+2. Standard iPhone.
+3. Large iPhone.
+4. Android smartphone.
+5. iPad portrait.
+6. iPad landscape.
+7. Small laptop.
+8. Standard laptop.
+9. Desktop monitor.
+10. Ultrawide monitor.
+11. 1080p TV layout.
+12. 4K TV layout.
+13. Legacy or low-capability browser fallback.
+
+For each major page, verify:
+
+- No unintended horizontal scrolling.
+- No clipped text.
+- No overlapping components.
+- No distorted images.
+- No broken aspect ratios.
+- No inaccessible buttons.
+- No hidden critical information.
+- No unusable dialogs.
+- No navigation overlap.
+- No incorrect RTL alignment.
+- No unexpected layout shifts.
+
+Test the actual application routes, not just isolated component demos.
+
+When physical hardware is unavailable, use viewport and capability simulation, but clearly report which tests were simulated.
+
+---
+
+# 21. IMPLEMENTATION WORKFLOW
+
+Follow the phases below.
+
+## PHASE 1 — FULL AUDIT
+
+Inspect the complete application.
+
+Inventory all pages, components, assets, and responsive issues.
+
+Identify shared design-system dependencies.
+
+## PHASE 2 — RESPONSIVE ARCHITECTURE
+
+Establish:
+
+- Breakpoint strategy.
+- Fluid layout rules.
+- Responsive design tokens.
+- Device input adaptation.
+- TV focus navigation.
+- Responsive image strategy.
+- Responsive video layouts.
+- RTL behavior.
+
+## PHASE 3 — CORE COMPONENTS
+
+Fix shared components first.
+
+Prioritize:
+
+- Navigation.
+- Sidebar.
+- Buttons.
+- Inputs.
+- Cards.
+- Tables.
+- Dialogs.
+- Modals.
+- Dropdowns.
+- Typography.
+- Images.
+- Layout containers.
+
+## PHASE 4 — PAGE IMPLEMENTATION
+
+Apply the responsive system to every page.
+
+Do not stop after optimizing the homepage.
+
+Include dashboards, administrative pages, authentication, live rooms, and all functional modules.
+
+## PHASE 5 — DEVICE-SPECIFIC ADAPTATION
+
+Implement the dedicated behaviors for:
+
+- Smartphones.
+- Tablets.
+- iPads.
+- Laptops.
+- Desktop monitors.
+- Ultrawide displays.
+- Smart TVs.
+
+## PHASE 6 — QUALITY ASSURANCE
+
+Capture and inspect the required screenshots.
+
+Run existing tests.
+
+Fix issues found.
+
+Repeat visual checks after corrections.
+
+## PHASE 7 — FINAL REPORT
+
+Provide:
+
+1. Responsive architecture overview.
+2. Breakpoint strategy.
+3. Device categories supported.
+4. Pages modified.
+5. Components modified.
+6. Image assets optimized.
+7. Television navigation implementation.
+8. iPad and tablet adaptations.
+9. Mobile navigation adaptations.
+10. Live meeting adaptations.
+11. RTL improvements.
+12. Accessibility improvements.
+13. Screenshots of representative layouts.
+14. Tests executed.
+15. Known compatibility limitations.
+
+Do not claim complete device compatibility without actual verification.
+
+---
+
+# 22. FINAL ACCEPTANCE CRITERIA
+
+VornRoom is ready only when:
+
+- The public website adapts correctly.
+- The authenticated application adapts correctly.
+- The Super Admin dashboard adapts correctly.
+- All navigation variants work.
+- All forms are usable.
+- All images scale correctly.
+- All cards and grids adapt.
+- All tables remain accessible.
+- All charts remain readable.
+- All overlays and dialogs work.
+- The portal artwork remains undistorted.
+- Live meeting layouts adapt appropriately.
+- iPhone safe areas work correctly.
+- iPad portrait and landscape work correctly.
+- Television remote navigation works where supported.
+- Keyboard navigation remains accessible.
+- RTL works consistently.
+- Light Mode and Dark Mode remain consistent.
+- No major horizontal overflow remains.
+- No critical content becomes inaccessible.
+- Core application functionality remains intact.
+- Performance remains acceptable on low-capability devices.
+
+---
+
+# FINAL DESIGN PRINCIPLE
+
+Do not build one interface that merely shrinks and expands.
+
+Build one coherent product that intelligently adapts to the way people actually use each device.
+
+A phone should feel designed for touch.
+
+An iPad should feel designed for a tablet.
+
+A laptop should feel designed for productivity.
+
+A large monitor should feel spacious and balanced.
+
+A television should feel readable and controllable from a distance.
+
+A live classroom should remain usable regardless of screen dimensions.
+
+The same VornRoom identity must be recognizable everywhere.
+
+**Every screen deserves a properly engineered interface.**
+
+No distorted images.
+
+No broken layouts.
+
+No inaccessible controls.
+
+No generic responsive shortcuts.
+
+Inspect, redesign, implement, test, and verify the entire VornRoom experience.
